@@ -6,6 +6,7 @@ A photo library and light editor for Windows, macOS and Linux, built for librari
 - `crates/nr-server`: the `nr-core` binary, a loopback HTTP server holding the catalog and doing all image work.
 - `app/ui`: React + Vite interface. `app/electron`: the desktop shell that starts `nr-core`.
 - `tools/gen-catalog`: builds synthetic catalogs and times views against them.
+- `assets/geonames`: offline place names from GeoNames (CC BY 4.0, see its `LICENSE.txt`); rebuilt by `tools/fetch-geonames.sh`.
 
 ## Development
 

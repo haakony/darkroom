@@ -1,6 +1,7 @@
 //! Builds synthetic catalogs for scale tests and times views against them.
-//! Usage: `gen-catalog make <dir> [count]`, `gen-catalog org <dir>` or `gen-catalog bench <dir>`.
+//! Usage: `gen-catalog make <dir> [count]`, `gen-catalog org|geo|bench <dir>`.
 
+mod geo;
 mod org;
 
 use anyhow::{Context, Result, bail};
@@ -20,8 +21,9 @@ fn main() -> Result<()> {
         ["make", dir] => make(Path::new(dir), 1_000_000),
         ["make", dir, n] => make(Path::new(dir), n.parse().context("count")?),
         ["org", dir] => org::make(&mut Catalog::open(Path::new(dir))?),
+        ["geo", dir] => geo::make(Catalog::open(Path::new(dir))?).map(drop),
         ["bench", dir] => bench(Path::new(dir)),
-        _ => bail!("usage: gen-catalog make|org|bench <dir> [count]"),
+        _ => bail!("usage: gen-catalog make|org|geo|bench <dir> [count]"),
     }
 }
 
@@ -151,7 +153,8 @@ fn make(dir: &Path, count: u32) -> Result<()> {
         started.elapsed().as_secs_f64()
     );
     cat.reload_index()?;
-    org::make(&mut cat)
+    org::make(&mut cat)?;
+    geo::make(cat).map(drop)
 }
 
 fn bench(dir: &Path) -> Result<()> {
@@ -236,6 +239,7 @@ fn bench(dir: &Path) -> Result<()> {
         time_view(&cat, name, spec);
     }
     org::bench(&mut cat, time_view)?;
+    geo::bench(&cat, time_view);
     let ids: Vec<u32> = cat.index.ids.iter().copied().take(1000).collect();
     let t = Instant::now();
     cat.set_marks(

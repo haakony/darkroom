@@ -1,11 +1,15 @@
 mod album_edit;
 pub mod albums;
+pub mod clusters;
+pub mod geo;
+pub mod geo_edit;
 mod history;
 pub mod index;
 mod keyword_edit;
 pub mod keywords;
 mod marks;
 pub mod org;
+pub mod places;
 pub mod schema;
 mod stack_auto;
 pub mod stacks;
@@ -72,6 +76,8 @@ pub struct PhotoInfo {
     pub missing: bool,
     /// Sidecar state: "none", "read", "written" or "failed".
     pub xmp: &'static str,
+    /// Nearest city to the photo's location, from the built-in GeoNames table.
+    pub place: Option<places::Place>,
 }
 
 impl Catalog {
@@ -142,6 +148,7 @@ impl Catalog {
                         stack: None,
                         missing: false,
                         xmp: "none",
+                        place: None,
                     })
                 },
             )
@@ -161,7 +168,11 @@ impl Catalog {
                 }
                 p
             });
-        info.map(|i| self.with_org(i)).transpose()
+        let info = info.map(|mut i| -> Result<PhotoInfo> {
+            i.place = self.photo_place(i.id)?;
+            Ok(i)
+        });
+        info.transpose()?.map(|i| self.with_org(i)).transpose()
     }
 }
 
@@ -176,6 +187,8 @@ pub fn now() -> i64 {
 mod tests;
 #[cfg(test)]
 mod tests_albums;
+#[cfg(test)]
+mod tests_geo;
 #[cfg(test)]
 mod tests_index;
 #[cfg(test)]

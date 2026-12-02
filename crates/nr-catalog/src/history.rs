@@ -1,5 +1,6 @@
-//! One undo history for marks, keyword assignment and album membership (the `ops` table).
+//! One undo history for marks, keyword assignment, album membership and locations (`ops`).
 
+use crate::geo_edit::{self, GpsChanged};
 use crate::index::Marks;
 use crate::keyword_edit::{KeywordsChanged, KeywordsOp, write_sets};
 use crate::keywords::SetChange;
@@ -9,7 +10,7 @@ use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::Serialize;
 
 /// What an undo or redo changed, serialised as the `changed` value of its own endpoint.
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum Undone {
     /// `[id, packed marks]`, as `POST /api/marks`.
@@ -18,6 +19,8 @@ pub enum Undone {
     Keywords(KeywordsChanged),
     /// `[id, [album ids]]`, as `POST /api/albums/{id}/photos`.
     Album(KeywordsChanged),
+    /// `{id, lat, lon, place}`, as `POST /api/geo/place`.
+    Gps(GpsChanged),
 }
 
 impl Undone {
@@ -26,6 +29,7 @@ impl Undone {
             Undone::Marks(_) => "marks",
             Undone::Keywords(_) => "keywords",
             Undone::Album(_) => "album",
+            Undone::Gps(_) => "gps",
         }
     }
 }
@@ -44,6 +48,7 @@ enum Plan {
     Marks(Vec<(u32, Marks)>),
     Keywords(Vec<SetChange>, KeywordsChanged),
     Album(u32, Vec<(u32, Option<f64>)>),
+    Gps(GpsChanged),
 }
 
 impl Catalog {
@@ -62,10 +67,10 @@ impl Catalog {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let sql = if undo {
-            "SELECT id, kind, payload FROM ops WHERE kind IN ('marks', 'keywords', 'album')
+            "SELECT id, kind, payload FROM ops WHERE kind IN ('marks', 'keywords', 'album', 'gps')
              AND undone = 0 ORDER BY id DESC LIMIT 1"
         } else {
-            "SELECT id, kind, payload FROM ops WHERE kind IN ('marks', 'keywords', 'album')
+            "SELECT id, kind, payload FROM ops WHERE kind IN ('marks', 'keywords', 'album', 'gps')
              AND undone = 1 ORDER BY id ASC LIMIT 1"
         };
         let op: Option<(i64, String, String)> = tx
@@ -95,6 +100,11 @@ impl Catalog {
                     .collect();
                 Plan::Keywords(write_sets(&tx, &targets)?, targets)
             }
+            "gps" => {
+                let mut list = geo_edit::plan(&payload, undo)?;
+                list.retain(|c| ix.row_of.contains_key(&c.0));
+                Plan::Gps(geo_edit::write(&tx, &list)?)
+            }
             _ => {
                 let (album, list) = album_edit::plan(ix, &payload, undo)?;
                 album_edit::write(&tx, album, &list)?;
@@ -122,6 +132,7 @@ impl Catalog {
                 let ids: Vec<u32> = list.iter().map(|p| p.0).collect();
                 Undone::Album(self.albums_of(&ids)?)
             }
+            Plan::Gps(placed) => Undone::Gps(self.patch_gps(placed)),
         }))
     }
 }
