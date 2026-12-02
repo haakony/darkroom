@@ -68,7 +68,8 @@ export function Harness() {
   }, []);
 
   const history = (which: "undo" | "redo") =>
-    postHistory(which).then((ch) => {
+    postHistory(which).then(({ kind, changed }) => {
+      const ch = kind === "marks" ? (changed as Changed | null) : null;
       if (!ch || !viewRef.current) return setLog(`nothing to ${which}`);
       applyChanged(viewRef.current, ch);
       setVersion((x) => x + 1);

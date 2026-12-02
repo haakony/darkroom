@@ -11,6 +11,9 @@ interface Props {
   onCellSize: (n: number) => void;
   kind: LayoutKind;
   onKind: (k: LayoutKind) => void;
+  /** The filter is a manual album, so its own order can be the sort. */
+  albumOrder?: boolean;
+  onSaveSmart?: () => void;
 }
 
 /** Search box feeding `Filter.text` 250 ms after the last keystroke; Escape clears it. */
@@ -48,7 +51,7 @@ const toggle = <T,>(list: T[] | undefined, v: T): T[] | undefined => {
   return next.length ? next : undefined;
 };
 
-export function FilterBar({ spec, onSpec, onText, cellSize, onCellSize, kind, onKind }: Props) {
+export function FilterBar({ spec, onSpec, onText, cellSize, onCellSize, kind, onKind, albumOrder, onSaveSmart }: Props) {
   const f = spec.filter;
   const set = (patch: Partial<ViewSpec["filter"]>) => onSpec({ ...spec, filter: { ...f, ...patch } });
   const min = f.rating_min ?? 0;
@@ -82,10 +85,17 @@ export function FilterBar({ spec, onSpec, onText, cellSize, onCellSize, kind, on
           />
         ))}
       </div>
+      {onSaveSmart && (
+        <button className="chip save-smart" onClick={onSaveSmart} title="Save the current filter as a smart album">
+          <span className="ico">⚙</span>
+          <span className="txt">Save as smart album</span>
+        </button>
+      )}
       <div className="spacer" />
       <label className="fgroup">
         <span className="txt">Sort</span>
         <select value={spec.sort} onChange={(e) => onSpec({ ...spec, sort: e.target.value as SortKey })}>
+          {albumOrder && <option value="album">Album order</option>}
           <option value="time">Capture time</option>
           <option value="added">Added</option>
           <option value="name">File name</option>

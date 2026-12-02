@@ -64,6 +64,80 @@ export function burstStep(starts: Uint32Array, count: number, focus: number, dir
   return r.k > 0 ? starts[r.k - 1] : r.start;
 }
 
+/** Bursts of two or more frames only: cull mode skips single photos. */
+export interface RealBursts {
+  starts: Uint32Array;
+  ends: Uint32Array;
+}
+
+export function realBursts(starts: Uint32Array, count: number): RealBursts {
+  const s: number[] = [];
+  const e: number[] = [];
+  for (let k = 0; k < starts.length; k++) {
+    const end = k + 1 < starts.length ? starts[k + 1] : count;
+    if (end - starts[k] >= 2) s.push(starts[k]), e.push(end);
+  }
+  return { starts: Uint32Array.from(s), ends: Uint32Array.from(e) };
+}
+
+/** Ordinal of the real burst holding i, else of the first one after i (n when none). */
+function realIndex(rb: RealBursts, i: number): number {
+  let lo = 0;
+  let hi = rb.starts.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rb.ends[mid] <= i) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** The real burst holding i, or null when i is a single photo. */
+export function realBurstAt(rb: RealBursts, i: number): BurstRange | null {
+  const k = realIndex(rb, i);
+  if (k >= rb.starts.length || rb.starts[k] > i) return null;
+  return { k, n: rb.starts.length, start: rb.starts[k], end: rb.ends[k] };
+}
+
+/** Where cull mode lands from i: i itself inside a burst, else the next burst, else the last. */
+export function snapToBurst(rb: RealBursts, i: number): number {
+  const n = rb.starts.length;
+  if (!n) return i;
+  const k = realIndex(rb, i);
+  if (k >= n) return rb.starts[n - 1];
+  return rb.starts[k] <= i ? i : rb.starts[k];
+}
+
+/** First frame of the next (1) or previous (-1) real burst; from inside a burst, -1 first goes to
+ * its own first frame. Stays put at either end. */
+export function realStep(rb: RealBursts, focus: number, dir: 1 | -1): number {
+  const n = rb.starts.length;
+  if (!n) return focus;
+  const k = realIndex(rb, focus);
+  const inside = k < n && rb.starts[k] <= focus;
+  if (dir > 0) {
+    const next = inside ? k + 1 : k;
+    return next < n ? rb.starts[next] : focus;
+  }
+  if (inside && focus !== rb.starts[k]) return rb.starts[k];
+  return k > 0 ? rb.starts[k - 1] : focus;
+}
+
+/** Next frame after a mark or →: the next frame of the burst, after its last the next burst. */
+export function realNext(rb: RealBursts, focus: number): number {
+  const r = realBurstAt(rb, focus);
+  if (r && focus + 1 < r.end) return focus + 1;
+  return realStep(rb, focus, 1);
+}
+
+/** ←: the previous frame, before the first the last frame of the previous burst. */
+export function realPrev(rb: RealBursts, focus: number): number {
+  const r = realBurstAt(rb, focus);
+  if (r && focus > r.start) return focus - 1;
+  const k = r ? r.k : realIndex(rb, focus);
+  return k > 0 ? rb.ends[k - 1] - 1 : focus;
+}
+
 export interface MarkCall {
   indices: number[];
   change: MarkChange;

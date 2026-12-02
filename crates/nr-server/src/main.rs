@@ -5,6 +5,7 @@ mod geo;
 mod live;
 mod lrcat;
 mod organise;
+mod settings;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

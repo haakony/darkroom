@@ -84,6 +84,10 @@ async function main() {
     const r = await dialog.showOpenDialog(win, { properties: ["openDirectory", "multiSelections"] });
     return r.canceled ? [] : r.filePaths;
   });
+  ipcMain.handle("nr:pick-file", async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ["openFile"] });
+    return r.canceled ? null : r.filePaths[0];
+  });
   ipcMain.handle("nr:reveal", (_e, p: string) => shell.showItemInFolder(p));
 
   if (bench) win.webContents.setFrameRate(60);

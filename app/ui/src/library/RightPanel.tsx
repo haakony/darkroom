@@ -7,6 +7,24 @@ interface Props {
   count: number;
   info: PhotoInfo | null;
   onMark: (change: MarkChange) => void;
+  /** The keyword section (field and chips), placed under the marks. */
+  keywords?: React.ReactNode;
+  onLocate?: () => void;
+  /** Catalog setting; when off the sidecar line says so. */
+  xmpWrite?: boolean;
+}
+
+const XMP_TEXT = {
+  none: "No sidecar yet",
+  read: "Read from sidecar",
+  written: "Written to sidecar",
+  failed: "Could not write the sidecar",
+};
+
+function sidecarText(info: PhotoInfo, on: boolean): string {
+  if (info.synthetic) return "None (synthetic photo)";
+  const s = XMP_TEXT[info.xmp ?? "none"];
+  return on || info.xmp === "failed" ? s : `${s} · auto-write off`;
 }
 
 const shutterText = (s: number) => (s >= 1 ? `${+s.toFixed(1)} s` : `1/${Math.round(1 / s)} s`);
@@ -27,7 +45,7 @@ function camera(info: PhotoInfo): [string, string][] {
 }
 
 /** Quick marks for the selection (or focused photo), then camera and file details. */
-export function RightPanel({ marks, count, info, onMark }: Props) {
+export function RightPanel({ marks, count, info, onMark, keywords, onLocate, xmpWrite = true }: Props) {
   const r = marks === null ? 0 : rating(marks);
   const f: Flag = marks === null ? "none" : flag(marks);
   const l = marks === null ? 0 : label(marks);
@@ -64,6 +82,12 @@ export function RightPanel({ marks, count, info, onMark }: Props) {
           ))}
         </div>
       </div>
+      {keywords && (
+        <>
+          <div className="panel-title">Keywords{count > 1 ? ` · ${count.toLocaleString()} photos` : ""}</div>
+          {keywords}
+        </>
+      )}
       <div className="panel-title">Camera</div>
       {cam.length ? (
         <dl className="meta">
@@ -73,6 +97,12 @@ export function RightPanel({ marks, count, info, onMark }: Props) {
         <div className="dim pad">{info ? "No camera data" : "No photo selected"}</div>
       )}
       <div className="panel-title">File</div>
+      {info?.missing && (
+        <div className="miss-note">
+          <span className="miss-dot">?</span> File missing
+          {onLocate && <button onClick={onLocate}>Locate…</button>}
+        </div>
+      )}
       {info ? (
         <dl className="meta">
           <dt>Name</dt>
@@ -85,6 +115,16 @@ export function RightPanel({ marks, count, info, onMark }: Props) {
           <dd>{info.format.toUpperCase()}</dd>
           <dt>Folder</dt>
           <dd className="path">{info.path}</dd>
+          {info.stack && (
+            <>
+              <dt>Stack</dt>
+              <dd>
+                {info.stack.count} photos{info.stack.top === info.id ? " · top" : ""}
+              </dd>
+            </>
+          )}
+          <dt>Sidecar</dt>
+          <dd className={info.xmp === "failed" ? "err" : undefined}>{sidecarText(info, xmpWrite)}</dd>
         </dl>
       ) : (
         <div className="dim pad">—</div>

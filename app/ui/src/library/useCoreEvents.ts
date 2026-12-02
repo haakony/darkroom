@@ -7,12 +7,14 @@ const FLUSH_MS = 250;
 const REFETCH_MS = 1000;
 
 /** Core events, batched so a busy indexer re-renders the app at most four times a second. */
-export function useCoreEvents(onPhotos: () => void) {
+export function useCoreEvents(onPhotos: () => void, onXmp?: (failed: number, reason: string) => void) {
   const [jobs, setJobs] = useState<JobEvent[]>([]);
   const [tick, setTick] = useState(0);
   const vers = useRef(new Map<number, number>());
   const cb = useRef(onPhotos);
   cb.current = onPhotos;
+  const xmpCb = useRef(onXmp);
+  xmpCb.current = onXmp;
 
   useEffect(() => {
     const pending = new Map<number, JobEvent>();
@@ -44,6 +46,8 @@ export function useCoreEvents(onPhotos: () => void) {
       } else if (e.type === "job") {
         pending.set(e.root, e);
         later();
+      } else if (e.type === "xmp") {
+        xmpCb.current?.(e.failed, e.reason);
       } else if (e.type === "photos") {
         photosTimer ||= window.setTimeout(() => {
           photosTimer = 0;

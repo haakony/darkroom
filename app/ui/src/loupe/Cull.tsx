@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { previewUrl, type MarkChange } from "../api/client";
 import { color, flag, rating } from "../library/marks";
-import { burstAt, burstHeader, burstStarts, burstStep, cullPair, keepPickRejectRest, nextAfterMark, referenceFrame } from "./burst";
+import { burstHeader, burstStarts, cullPair, keepPickRejectRest, realBurstAt, realBursts, realNext, realPrev, realStep, referenceFrame, snapToBurst } from "./burst";
 import { aspectOf, commonKey, InfoOverlay, useInfoMode, useLinkedZoom, usePhoto, usePrefetch, useViewerKeys } from "./common";
 import { Filmstrip } from "./Filmstrip";
 import { NO_ZOOM } from "./geometry";
@@ -15,7 +15,7 @@ let lastAuto = true;
 export function Cull(p: ViewerProps) {
   const { view, version, focus } = p;
   const count = view.count;
-  const starts = useMemo(() => burstStarts(view.burst, count), [view]);
+  const rb = useMemo(() => realBursts(burstStarts(view.burst, count), count), [view]);
   const [auto, setAuto] = useState(lastAuto);
   const [mode, cycleInfo] = useInfoMode();
   const left = useRef<PaneHandle>(null);
@@ -23,8 +23,13 @@ export function Cull(p: ViewerProps) {
   const { zoom, setZoom, toggle } = useLinkedZoom([left, right]);
   usePrefetch(view, focus, previewUrl, [1, 2, -1]);
 
-  const r = burstAt(starts, count, Math.min(focus, count - 1));
-  const ref = referenceFrame(r, (i) => flag(view.info[i]) === "pick");
+  const none = !rb.starts.length;
+  const r = realBurstAt(rb, focus) ?? { k: 0, n: rb.starts.length, start: focus, end: Math.min(count, focus + 1) };
+  useEffect(() => {
+    const s = snapToBurst(rb, focus);
+    if (count && !none && s !== focus) p.onFocus(s);
+  }, [rb, focus]);
+  const ref =referenceFrame(r, (i) => flag(view.info[i]) === "pick");
   const pair = cullPair(r, focus, ref);
   const first = usePhoto(count ? view.ids[r.start] : undefined, 0, 120);
   const last = usePhoto(count ? view.ids[r.end - 1] : undefined, 0, 120);
@@ -35,26 +40,39 @@ export function Cull(p: ViewerProps) {
   const go = (i: number) => count && p.onFocus(Math.max(0, Math.min(count - 1, i)));
   const mark = (indices: number[], change: MarkChange) => {
     p.onMark(indices, change);
-    if (auto) go(nextAfterMark(focus, count));
+    if (auto) go(realNext(rb, focus));
   };
   useViewerKeys((e) => {
+    if (none) return e.key === "Escape" ? (p.onExit(), true) : false;
     if (e.key === "Enter" && e.shiftKey) {
       for (const c of keepPickRejectRest(r, focus)) p.onMark(c.indices, c.change);
-      if (auto && r.end < count) go(r.end);
+      if (auto) go(realStep(rb, focus, 1));
       return true;
     }
     if (e.key.toLowerCase() === "a" && !e.shiftKey) {
       setAuto((a) => (lastAuto = !a));
       return true;
     }
-    if (e.key === "ArrowRight") return go(focus + 1), true;
-    if (e.key === "ArrowLeft") return go(focus - 1), true;
-    if (e.key === "ArrowDown") return go(burstStep(starts, count, focus, 1)), true;
-    if (e.key === "ArrowUp") return go(burstStep(starts, count, focus, -1)), true;
+    if (e.key === "ArrowRight") return go(realNext(rb, focus)), true;
+    if (e.key === "ArrowLeft") return go(realPrev(rb, focus)), true;
+    if (e.key === "ArrowDown") return go(realStep(rb, focus, 1)), true;
+    if (e.key === "ArrowUp") return go(realStep(rb, focus, -1)), true;
     return commonKey(e, view, focus, { ...p, onMark: mark, onInfo: cycleInfo, onSpace: toggle });
   });
 
   if (!count) return <div className="lp-viewer lp-empty">No photos in this view.</div>;
+  if (none)
+    return (
+      <div className="lp-viewer lp-empty">
+        <div className="lp-nobursts">
+          <b>No bursts in this view.</b>
+          <span>Cull mode visits bursts only: two or more frames from one folder taken at most 2 s apart, with the view sorted by capture time.</span>
+          <span>
+            <kbd>G</kbd> back to the grid · <kbd>E</kbd> loupe for single photos
+          </span>
+        </div>
+      </div>
+    );
   const frames = r.end - r.start;
   const status = (i: number) => {
     const f = flag(view.info[i]);
