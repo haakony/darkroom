@@ -138,34 +138,11 @@ impl Rig {
             .collect()
     }
 
-    /// Tags a photo with a keyword path directly in the tables, as the org side would.
+    /// Tags a photo with a `|`-separated keyword path through the catalog's own API.
     pub fn tag(&self, id: u32, path: &str) {
-        let cat = self.cat.lock().unwrap();
-        let mut parent: Option<i64> = None;
-        for name in path.split('|') {
-            cat.conn
-                .execute(
-                    "INSERT OR IGNORE INTO keywords (parent_id, name) VALUES (?1, ?2)",
-                    rusqlite::params![parent, name],
-                )
-                .unwrap();
-            parent = Some(
-                cat.conn
-                    .query_row(
-                        "SELECT id FROM keywords WHERE COALESCE(parent_id, 0) = ?1 AND name = ?2",
-                        rusqlite::params![parent.unwrap_or(0), name],
-                        |r| r.get(0),
-                    )
-                    .unwrap(),
-            );
-        }
-        cat.conn
-            .execute(
-                "INSERT OR IGNORE INTO photo_keywords VALUES (?1, ?2)",
-                rusqlite::params![id, parent],
-            )
-            .unwrap();
-        cat.on_photos_changed(&[id]);
+        let kw = nr_catalog::KeywordRef::Path(path.replace('|', "/"));
+        let mut cat = self.cat.lock().unwrap();
+        cat.tag_photos(&[id], &[kw], &[]).unwrap();
     }
 }
 

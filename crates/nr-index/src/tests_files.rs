@@ -215,7 +215,7 @@ fn relink_one_photo_and_forget_missing() {
     cat.conn
         .execute_batch(&format!(
             "INSERT INTO stacks (id, top_photo) VALUES (1, {ic});
-             UPDATE photos SET stack_id = 1 WHERE id IN ({ic}, {ib});"
+             UPDATE photos SET stack_id = 1 WHERE id IN ({ic}, {ib}, {new_photo});"
         ))
         .unwrap();
     drop(cat);
@@ -232,7 +232,7 @@ fn relink_one_photo_and_forget_missing() {
         .unwrap();
     assert_eq!(top, ib);
 
-    // The stack's last photo goes with its stack.
+    // A stack left with one photo dissolves (org's photos_leave_stack trigger).
     fs::remove_file(r.photos.join("b.jpg")).unwrap();
     r.index();
     let gone = relink::forget_missing(&mut r.cat.lock().unwrap(), &r.images, &[ib]).unwrap();
