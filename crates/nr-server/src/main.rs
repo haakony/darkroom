@@ -3,6 +3,7 @@ mod auth;
 mod files;
 mod live;
 mod organise;
+mod settings;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

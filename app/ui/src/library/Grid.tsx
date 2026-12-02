@@ -5,6 +5,7 @@ import { computeJustified } from "./justified";
 import { computeLayout } from "./layout";
 import { LABEL_COLORS, color, flag, label, rating } from "./marks";
 import { Scrubber } from "./Scrubber";
+import { bandPart, type Band } from "../org/stacks";
 
 const POOL = 4096;
 const PAD = 4;
@@ -22,14 +23,27 @@ interface Props {
   onPointer: (index: number, e: React.MouseEvent) => void;
   onOpen: (index: number) => void;
   onLayout: (l: AnyLayout) => void;
+  /** Unfolded stacks, framed by a band. */
+  bands?: Band[];
+  isMissing?: (id: number) => boolean;
+  /** The "⧉ n" badge of a stack was clicked. */
+  onStack?: (index: number) => void;
+  onClick?: (index: number, e: React.MouseEvent) => void;
+  onContext?: (index: number, e: React.MouseEvent) => void;
+  onDragStart?: (index: number, e: React.DragEvent) => void;
 }
+
+const NO_BANDS: Band[] = [];
+const PRESENT = () => false;
 
 /** Last layout time, read by the offscreen bench. */
 export const gridStats = { layoutMs: 0, kind: "" };
 (window as unknown as { nrGrid: typeof gridStats }).nrGrid = gridStats;
 
 /** Virtual grid with its own scroll position, so a million photos never hit browser height limits. */
-export function Grid({ view, preserve, version, kind, cellSize, focus, selection, thumbVer, onPointer, onOpen, onLayout }: Props) {
+export function Grid(props: Props) {
+  const { view, preserve, version, kind, cellSize, focus, selection, thumbVer, onPointer, onOpen, onLayout } = props;
+  const { bands = NO_BANDS, isMissing = PRESENT, onStack, onClick, onContext, onDragStart } = props;
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [offset, setOffset] = useState(0);
@@ -142,18 +156,36 @@ export function Grid({ view, preserve, version, kind, cellSize, focus, selection
           const id = view.ids[it.index];
           const info = view.info[it.index];
           const f = flag(info);
-          const cls = ["cell", selection.has(it.index) && "sel", focus === it.index && "focus", f === "reject" && "rejected"];
+          const band = bands.length ? bandPart(bands, it.index) : null;
+          const stack = view.stack ? view.stack[it.index] : 0;
+          const missing = isMissing(id);
+          const cls = ["cell", selection.has(it.index) && "sel", focus === it.index && "focus", f === "reject" && "rejected", missing && "missing", band && `band ${band}`];
           return (
             <div
               key={it.index % POOL}
               className={cls.filter(Boolean).join(" ")}
               style={{ transform: `translate(${it.left}px, ${y}px)`, width: it.width, height: it.height }}
-              onMouseDown={(e) => onPointer(it.index, e)}
+              draggable={!!onDragStart}
+              onDragStart={onDragStart && ((e) => onDragStart(it.index, e))}
+              onMouseDown={(e) => e.button === 0 && onPointer(it.index, e)}
+              onClick={onClick && ((e) => onClick(it.index, e))}
+              onContextMenu={onContext && ((e) => onContext(it.index, e))}
               onDoubleClick={() => onOpen(it.index)}
             >
               <div className="frame" style={{ background: color(info) }}>
                 {!fast && <img key={id} src={thumbUrl(id, thumbVer(id))} draggable={false} decoding="async" alt="" />}
+                {missing && <span className="miss-badge" title="File missing">?</span>}
               </div>
+              {stack > 1 && (band === null || band === "start" || band === "only") && (
+                <button
+                  className={`stack-badge${band ? " open" : ""}`}
+                  title={band ? "Fold this stack (S)" : `Stack of ${stack}: unfold (S)`}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={(e) => (e.stopPropagation(), onStack?.(it.index))}
+                >
+                  ⧉ {stack}
+                </button>
+              )}
               <div className="badges">
                 {f !== "none" && <span className={`flag ${f}`}>{f === "pick" ? "⚑" : "✕"}</span>}
                 {rating(info) > 0 && <span className="stars">{"★".repeat(rating(info))}</span>}

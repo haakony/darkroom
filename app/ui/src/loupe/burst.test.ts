@@ -7,7 +7,13 @@ import {
   cullPair,
   keepPickRejectRest,
   nextAfterMark,
+  realBurstAt,
+  realBursts,
+  realNext,
+  realPrev,
+  realStep,
   referenceFrame,
+  snapToBurst,
 } from "./burst";
 
 // Five bursts: [0], [1..4), [4..11), [11], [12..14)
@@ -82,5 +88,49 @@ describe("keep pick, reject rest", () => {
 
   it("only picks a single-frame burst", () => {
     expect(keepPickRejectRest(burstAt(starts, count, 11), 11)).toEqual([{ indices: [11], change: { flag: "pick" } }]);
+  });
+});
+
+describe("cull visits real bursts only", () => {
+  // Real bursts of the fixture: [1..4), [4..11), [12..14); 0 and 11 are singles.
+  const rb = realBursts(starts, count);
+
+  it("keeps bursts of two or more frames", () => {
+    expect([...rb.starts]).toEqual([1, 4, 12]);
+    expect([...rb.ends]).toEqual([4, 11, 14]);
+    expect(realBurstAt(rb, 5)).toEqual({ k: 1, n: 3, start: 4, end: 11 });
+    expect(realBurstAt(rb, 11)).toBeNull();
+  });
+
+  it("snaps a single photo to the next burst, or the last one at the end", () => {
+    expect(snapToBurst(rb, 0)).toBe(1);
+    expect(snapToBurst(rb, 11)).toBe(12);
+    expect(snapToBurst(rb, 6)).toBe(6);
+    const tail = realBursts(burstStarts(Uint32Array.from([0, 0, 2]), 3), 3);
+    expect(snapToBurst(tail, 2)).toBe(0);
+  });
+
+  it("steps across bursts skipping singles", () => {
+    expect(realStep(rb, 6, 1)).toBe(12);
+    expect(realStep(rb, 12, 1)).toBe(12);
+    expect(realStep(rb, 6, -1)).toBe(4);
+    expect(realStep(rb, 4, -1)).toBe(1);
+    expect(realStep(rb, 1, -1)).toBe(1);
+  });
+
+  it("advances frame by frame and jumps over singles after a burst's last frame", () => {
+    expect(realNext(rb, 5)).toBe(6);
+    expect(realNext(rb, 10)).toBe(12);
+    expect(realNext(rb, 13)).toBe(13);
+    expect(realPrev(rb, 12)).toBe(10);
+    expect(realPrev(rb, 5)).toBe(4);
+    expect(realPrev(rb, 1)).toBe(1);
+  });
+
+  it("finds no bursts in a view of singles", () => {
+    const singles = realBursts(burstStarts(undefined, 4), 4);
+    expect(singles.starts.length).toBe(0);
+    expect(snapToBurst(singles, 2)).toBe(2);
+    expect(realStep(singles, 2, 1)).toBe(2);
   });
 });

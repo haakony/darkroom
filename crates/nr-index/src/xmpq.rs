@@ -9,7 +9,7 @@ use nr_catalog::Catalog;
 use rusqlite::{Connection, params};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -23,6 +23,8 @@ struct Shared {
     cv: Condvar,
     writes: AtomicU64,
     debounce: Duration,
+    /// The catalog's "write sidecars automatically" setting; off drops new pushes.
+    on: AtomicBool,
 }
 
 #[derive(Default)]
@@ -58,6 +60,7 @@ impl XmpQueue {
             cv: Condvar::new(),
             writes: AtomicU64::new(0),
             debounce,
+            on: AtomicBool::new(true),
         });
         let dirty: Vec<u32> = conn
             .prepare("SELECT id FROM photos WHERE xmp_dirty = 1")?
@@ -73,7 +76,7 @@ impl XmpQueue {
     }
 
     pub fn push(&self, ids: &[u32]) {
-        if ids.is_empty() {
+        if ids.is_empty() || !self.is_on() {
             return;
         }
         let mut st = self.lock();
@@ -82,6 +85,15 @@ impl XmpQueue {
         st.first.get_or_insert(now);
         st.last = Some(now);
         self.sh.cv.notify_all();
+    }
+
+    /// Turns auto-write on or off at runtime; while off, changes are not queued.
+    pub fn set_on(&self, on: bool) {
+        self.sh.on.store(on, Ordering::Relaxed);
+    }
+
+    pub fn is_on(&self) -> bool {
+        self.sh.on.load(Ordering::Relaxed)
     }
 
     /// A catalog hook that queues the changed photos.

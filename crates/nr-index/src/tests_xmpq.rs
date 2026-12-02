@@ -29,6 +29,23 @@ fn switch_parses() {
 }
 
 #[test]
+fn switched_off_queue_writes_nothing() {
+    let r = rig(false, Some(Duration::from_millis(50)));
+    let q = r.xmp.clone().unwrap();
+    r.put("a.jpg", &jpeg(&marked(20, 20)));
+    r.index();
+    let a = r.id("a.jpg");
+    q.set_on(false);
+    rate(&r, a, 3);
+    assert!(q.flush(Duration::from_secs(5)));
+    assert!(files(&r.photos, ".xmp").is_empty(), "off: no sidecar");
+    q.set_on(true);
+    rate(&r, a, 4);
+    assert!(q.flush(Duration::from_secs(5)));
+    assert!(r.photos.join("a.jpg.xmp").exists(), "back on: written");
+}
+
+#[test]
 fn writes_are_debounced_atomic_and_per_file() {
     let r = rig(false, Some(Duration::from_millis(400)));
     let q = r.xmp.clone().unwrap();

@@ -1,5 +1,5 @@
 export type Flag = "none" | "pick" | "reject";
-export type SortKey = "time" | "added" | "name" | "rating";
+export type SortKey = "time" | "added" | "name" | "rating" | "album";
 
 export interface Filter {
   rating_min?: number;
@@ -8,11 +8,18 @@ export interface Filter {
   labels?: number[];
   folder?: number;
   recursive?: boolean;
-  /** Case-insensitive substring of file name, folder path or camera model. */
+  /** Case-insensitive substring of file name, folder path, camera model or keyword. */
   text?: string;
+  /** Keyword ids; each also matches the keywords below it. */
+  keywords?: number[];
+  keywords_mode?: "any" | "all";
+  album?: number;
+  /** Only stack tops and unstacked photos. */
+  collapse_stacks?: boolean;
+  missing?: boolean;
 }
 
-export type Extra = "aspect" | "burst";
+export type Extra = "aspect" | "burst" | "stack";
 
 export interface ViewSpec {
   filter: Filter;
@@ -37,6 +44,8 @@ export interface ViewData {
   aspect?: Uint32Array;
   /** View index of the first frame of each photo's burst, when requested. */
   burst?: Uint32Array;
+  /** Photos in each photo's stack, 0 when unstacked. */
+  stack?: Uint32Array;
 }
 
 export interface Folder {
@@ -75,6 +84,13 @@ export interface PhotoInfo {
   flag: Flag;
   label: number;
   thumb_ver: number;
+  synthetic?: boolean;
+  keywords?: { id: number; path: string }[];
+  /** Manual albums holding the photo. */
+  albums?: number[];
+  stack?: { id: number; top: number; count: number } | null;
+  missing?: boolean;
+  xmp?: "none" | "read" | "written" | "failed";
 }
 
 export interface MarkChange {
@@ -83,12 +99,12 @@ export interface MarkChange {
   label?: number;
 }
 
-async function ok(r: Response): Promise<Response> {
+export async function ok(r: Response): Promise<Response> {
   if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
   return r;
 }
 
-const json = (body: unknown) => ({
+export const json =(body: unknown) => ({
   method: "POST",
   headers: { "content-type": "application/json" },
   body: JSON.stringify(body),
@@ -136,7 +152,8 @@ export type JobPhase = "scan" | "metadata" | "thumbs" | "done";
 export type CoreEvent =
   | { type: "job"; root: number; phase: JobPhase; done: number; total: number }
   | { type: "photos"; added: number; changed: number }
-  | { type: "thumb"; id: number; ver: number };
+  | { type: "thumb"; id: number; ver: number }
+  | { type: "xmp"; failed: number; reason: string };
 
 /** Listens to `WS /api/events`, reconnecting with backoff; returns a function that stops it. */
 export function connectEvents(on: (e: CoreEvent) => void): () => void {
@@ -184,9 +201,12 @@ export async function postMarks(ids: number[], change: MarkChange): Promise<Chan
   return (await (await ok(await fetch("/api/marks", json({ ids, change })))).json()).changed;
 }
 
-/** Undo or redo the last marks change; null when there is nothing to undo or redo. */
-export async function postHistory(which: "undo" | "redo"): Promise<Changed | null> {
-  return (await (await ok(await fetch(`/api/${which}`, { method: "POST" }))).json()).changed;
+export type HistoryKind = "marks" | "keywords" | "album";
+
+/** Undo or redo the last change; `changed` is null when there is nothing to undo or redo. */
+export async function postHistory(which: "undo" | "redo"): Promise<{ kind: HistoryKind | null; changed: unknown[] | null }> {
+  const r = await (await ok(await fetch(`/api/${which}`, { method: "POST" }))).json();
+  return { kind: r.kind ?? (r.changed ? "marks" : null), changed: r.changed };
 }
 
 const v = (ver?: number) => (ver ? `?v=${ver}` : "");
@@ -197,6 +217,6 @@ export const fullUrl = (id: number, ver?: number) => `/api/full/${id}${v(ver)}`;
 declare global {
   interface Window {
     /** Electron preload bridge; absent in a plain browser. */
-    nr?: { pickFolders(): Promise<string[]>; reveal(path: string): Promise<void> };
+    nr?: { pickFolders(): Promise<string[]>; pickFile?(): Promise<string | null>; reveal(path: string): Promise<void> };
   }
 }

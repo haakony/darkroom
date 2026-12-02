@@ -1,272 +1,292 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchFolders, fetchPhoto, fetchRoots, fetchView, postHistory, postMarks } from "./api/client";
-import type { Extra, Folder, MarkChange, PhotoInfo, Root, ViewData, ViewSpec } from "./api/client";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { fetchFolders, fetchPhoto, fetchRoots, fetchView, postHistory, type Changed, type Folder, type Root } from "./api/client";
+import { createKeyword } from "./api/org";
+import { LeftPanel } from "./LeftPanel";
 import { Compare, Cull, Loupe, Survey } from "./loupe";
 import { FilterBar } from "./library/FilterBar";
-import { FolderTree } from "./library/FolderTree";
-import { stepIn, type AnyLayout, type LayoutKind } from "./library/geometry";
+import type { AnyLayout, LayoutKind } from "./library/geometry";
 import { Grid } from "./library/Grid";
-import { indexOfId, patchMarks } from "./library/lookup";
-import { applyChange, changeForKey } from "./library/marks";
 import { usePref } from "./library/prefs";
 import { RightPanel } from "./library/RightPanel";
-import { jobText, useCoreEvents } from "./library/useCoreEvents";
+import { useCoreEvents } from "./library/useCoreEvents";
+import { Confirm, Menu, PathPrompt, SettingsDialog, type ConfirmSpec, type MenuItem, type PathSpec } from "./org/Dialogs";
+import { KeywordPanel } from "./org/KeywordField";
+import { MissingList } from "./org/MissingList";
+import { photoMenu } from "./org/photoMenu";
+import { Palette, QuickBar } from "./org/QuickBar";
+import { SmartEditor, type SmartSpec } from "./org/SmartEditor";
+import { useOrg } from "./org/useOrg";
+import { orgActions } from "./org/useOrgActions";
+import { SAMPLE, useSelectionKeywords } from "./org/useSelectionKeywords";
+import { StatusBar } from "./StatusBar";
+import { useKeys } from "./useKeys";
+import { useLibrary } from "./useLibrary";
 
 export type Mode = "grid" | "loupe" | "compare" | "survey" | "cull";
-const EXTRAS: Extra[] = ["aspect", "burst"];
 const VIEWERS = { loupe: Loupe, compare: Compare, survey: Survey, cull: Cull };
-const MODE_KEYS: Record<string, Mode> = { g: "grid", e: "loupe", c: "compare", n: "survey", b: "cull" };
+type Dialog = { confirm: ConfirmSpec } | { path: PathSpec } | { smart: SmartSpec } | { settings: true } | { palette: true } | null;
+
+let dragIds: number[] = [];
 
 export function App() {
-  const [spec, setSpec] = useState<ViewSpec>({ filter: {}, sort: "time", desc: true });
-  const [view, setView] = useState<ViewData | null>(null);
-  const [preserve, setPreserve] = useState(false);
-  const [version, setVersion] = useState(0);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [roots, setRoots] = useState<Root[]>([]);
   const [cellSize, setCellSize] = usePref("cellSize", 170);
   const [kind, setKind] = usePref<LayoutKind>("layout", "uniform");
+  const [target, setTarget] = usePref<number | null>("targetAlbum", null);
   const [panels, setPanels] = useState(true);
   const [mode, setMode] = useState<Mode>("grid");
-  const [focus, setFocus] = useState(0);
-  const [selection, setSelection] = useState<Set<number>>(new Set());
-  const [info, setInfo] = useState<PhotoInfo | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [took, setTook] = useState(0);
+  const [xmpFail, setXmpFail] = useState("");
+  const [chipTick, setChipTick] = useState(0);
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const layout = useRef<AnyLayout | null>(null);
   const onLayout = useCallback((l: AnyLayout) => (layout.current = l), []);
-  const latest = useRef({ view, focus, selection, spec });
-  latest.current = { view, focus, selection, spec };
-  const seq = useRef(0);
+  const pendingClear = useRef(-1);
+  const onError = useCallback((e: unknown) => setError(String((e as Error)?.message ?? e)), []);
+  const lib = useLibrary(mode !== "cull", onError);
+  const { view, spec, focus, selection, setFocus, setSelection, info } = lib;
+  const filter = spec.filter;
+  const close = () => setDialog(null);
 
   useEffect(() => {
     if (!notice) return;
-    const t = setTimeout(() => setNotice(""), 3000);
+    const t = setTimeout(() => setNotice(""), 3500);
     return () => clearTimeout(t);
   }, [notice]);
 
-  /** Fetches the view; `keep` maps focus and selection onto the new view by photo id. */
-  const load = useCallback((s: ViewSpec, keep: boolean) => {
-    const n = ++seq.current;
-    const t0 = performance.now();
-    fetchView({ ...s, extras: EXTRAS }).then(
-      (v) => {
-        if (n !== seq.current) return;
-        setTook(performance.now() - t0);
-        const { view: old, focus: f, selection: sel } = latest.current;
-        if (keep && old?.count) {
-          const k = indexOfId(v, old.ids[f]);
-          const next = new Set<number>();
-          for (const i of sel) {
-            const j = indexOfId(v, old.ids[i]);
-            if (j >= 0) next.add(j);
-          }
-          setFocus(k >= 0 ? k : Math.min(f, Math.max(0, v.count - 1)));
-          setSelection(next);
-        } else {
-          setFocus(0);
-          setSelection(new Set());
-        }
-        setPreserve(keep);
-        setView(v);
-      },
-      (e) => n === seq.current && setError(String(e)),
-    );
-  }, []);
-
   const loadPlaces = useCallback(() => {
-    fetchFolders().then(setFolders, (e) => setError(String(e)));
+    fetchFolders().then(setFolders, onError);
     fetchRoots().then(setRoots, () => setRoots([]));
   }, []);
   useEffect(loadPlaces, [loadPlaces]);
-  useEffect(() => load(spec, false), [spec, load]);
+  const rootFolder = useCallback((root: number) => folders.find((f) => f.parent == null && (f.root === root || roots.length === 1))?.id, [folders, roots]);
+  const org = useOrg(roots, rootFolder, onError);
+  const bumpChips = () => (setChipTick((t) => t + 1), lib.refreshInfo());
 
-  const { jobs, thumbVer } = useCoreEvents(() => {
-    load(latest.current.spec, true);
-    loadPlaces();
-  });
-
-  useEffect(() => {
-    if (!view?.count) return setInfo(null);
-    const id = view.ids[Math.min(focus, view.count - 1)];
-    const t = setTimeout(() => fetchPhoto(id).then(setInfo, () => setInfo(null)), 120);
-    return () => clearTimeout(t);
-  }, [view, focus, version]);
-
-  const mark = (idx: number[], change: MarkChange) => {
-    const v = latest.current.view;
-    if (!v || !idx.length) return;
-    for (const i of idx) v.info[i] = applyChange(v.info[i], change);
-    setVersion((x) => x + 1);
-    postMarks(idx.map((i) => v.ids[i]), change).then(
-      (changed) => {
-        const cur = latest.current.view;
-        if (cur && patchMarks(cur, changed)) setVersion((x) => x + 1);
-      },
-      (err) => setError(String(err)),
-    );
-  };
+  const { jobs, thumbVer } = useCoreEvents(
+    () => {
+      lib.invalidateStacks();
+      lib.reload();
+      loadPlaces();
+      org.refreshMissing();
+      org.refreshKeywords();
+      org.refreshAlbums();
+      bumpChips();
+    },
+    (failed, reason) => setXmpFail(`Could not write ${failed} sidecar${failed === 1 ? "" : "s"}: ${reason}`),
+  );
 
   const history = (which: "undo" | "redo") =>
-    postHistory(which).then(
-      (changed) => {
-        if (!changed) return setNotice(`Nothing to ${which}`);
-        const cur = latest.current.view;
-        if (cur) patchMarks(cur, changed);
-        setVersion((x) => x + 1);
-        const n = changed.length;
-        setNotice(`${which === "undo" ? "Undid" : "Redid"} marks on ${n.toLocaleString()} photo${n === 1 ? "" : "s"}`);
-      },
-      (err) => setError(String(err)),
-    );
+    postHistory(which).then(({ kind: k, changed }) => {
+      if (!changed) return setNotice(`Nothing to ${which}`);
+      if (k === "marks") lib.patchAll(changed as Changed);
+      else {
+        lib.reload();
+        if (k === "keywords") org.refreshKeywords();
+        if (k === "album") org.refreshAlbums();
+        bumpChips();
+      }
+      lib.bump();
+      const n = changed.length;
+      const what = k === "keywords" ? "keywords" : k === "album" ? "album change" : "marks";
+      setNotice(`${which === "undo" ? "Undid" : "Redid"} ${what} on ${n.toLocaleString()} photo${n === 1 ? "" : "s"}`);
+    }, onError);
 
   const targets = (): number[] => (selection.size ? [...selection] : view?.count ? [focus] : []);
+  const ids = (idx: number[]) => (view ? idx.map((i) => view.ids[i]) : []);
+  // Keywords go to the selection in the grid and to the photo shown in a viewer.
+  const kwIds = useMemo(() => {
+    if (!view?.count) return [];
+    if (mode !== "grid" || !selection.size) return [view.ids[Math.min(focus, view.count - 1)]];
+    return [...selection].map((i) => view.ids[i]);
+  }, [view, selection, focus, mode]);
+  const kw = useSelectionKeywords(kwIds, chipTick, org.paths);
+  const kwTargets = Math.min(kwIds.length, SAMPLE);
+  const albumOf = (id: number | null | undefined) => org.albums.find((a) => a.id === id);
+  const quickIds = org.settings.quick_keywords ?? [];
+  const act = orgActions({
+    org,
+    filter,
+    reload: lib.reload,
+    reloadPlaces: loadPlaces,
+    bumpChips,
+    foldAll: lib.foldAll,
+    notice: setNotice,
+    error: onError,
+    confirm: (c) => setDialog({ confirm: c }),
+    askPath: (p) => setDialog({ path: p }),
+  });
+  const toggleStack = (i: number) => lib.toggleStack(i).then((m) => m && setNotice(m), onError);
+  const toggleKw = (id: number) => act.toggleKeyword(kwIds, { id, path: org.paths.get(id) ?? "" }, kw.chips);
+  const addQuick = (id: number) => !quickIds.includes(id) && quickIds.length < 9 && org.saveSettings({ quick_keywords: [...quickIds, id] });
+  const toTarget = (idx: number[]) => {
+    const a = albumOf(target);
+    if (a) act.addToAlbum(a, ids(idx));
+    else setNotice("No target album: right-click an album and choose Set as target album");
+  };
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target;
-      if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement) return;
-      const key = e.key.toLowerCase();
-      const mod = e.ctrlKey || e.metaKey;
-      if (mod && !e.altKey && (key === "z" || (e.ctrlKey && key === "y"))) {
-        e.preventDefault();
-        history(key === "y" || e.shiftKey ? "redo" : "undo");
-        return;
-      }
-      if (mod && key === "f") {
-        e.preventDefault();
-        document.getElementById("search")?.focus();
-        return;
-      }
-      if (e.key === "Tab" && !mod && !e.altKey) {
-        e.preventDefault();
-        setPanels((p) => !p);
-        return;
-      }
-      if (!mod && !e.altKey && MODE_KEYS[key]) {
-        if (view?.count) setMode(MODE_KEYS[key]);
-        return;
-      }
-      if (mode !== "grid" || !view) return;
-      const l = layout.current;
-      if (e.key.startsWith("Arrow") && l) {
-        e.preventDefault();
-        const next = stepIn(l, view.count, focus, e.key);
-        if (e.shiftKey) setSelection(new Set([...selection, focus, next]));
-        else setSelection(new Set());
-        setFocus(next);
-        return;
-      }
-      if (e.key === "Home" || e.key === "End") {
-        setFocus(e.key === "Home" ? 0 : view.count - 1);
-        return;
-      }
-      if (mod && key === "a") {
-        e.preventDefault();
-        setSelection(new Set(Array.from({ length: view.count }, (_, i) => i)));
-        return;
-      }
-      if (mod || e.altKey) return;
-      if (key === "j") return setKind((k) => (k === "uniform" ? "justified" : "uniform"));
-      const change = changeForKey(e.key, view.info[focus]);
-      if (change) mark(targets(), change);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+  useKeys({
+    lib,
+    mode,
+    setMode,
+    layout: layout.current,
+    blocked: !!dialog || !!menu,
+    targets,
+    history,
+    togglePanels: () => setPanels((p) => !p),
+    setKind,
+    palette: () => setDialog({ palette: true }),
+    quick: (n) => (quickIds[n] !== undefined ? toggleKw(quickIds[n]) : setNotice(`No quick keyword ${n + 1}: use Edit on the quick keyword bar`)),
+    stack: (un) => (un ? act.unstack(ids(targets()), info) : act.stack(ids(targets()), view?.ids[focus])),
+    toTarget: () => toTarget(targets()),
+    toggleStack,
   });
 
   const onPointer = (index: number, e: React.MouseEvent) => {
+    pendingClear.current = -1;
     if (e.shiftKey) {
-      const [a, b] = [Math.min(focus, index), Math.max(focus, index)];
       const next = new Set(selection);
-      for (let i = a; i <= b; i++) next.add(i);
+      for (let i = Math.min(focus, index); i <= Math.max(focus, index); i++) next.add(i);
       setSelection(next);
     } else if (e.ctrlKey || e.metaKey) {
       const next = new Set(selection);
       if (next.has(index)) next.delete(index);
       else next.add(index);
       setSelection(next);
-    } else if (!selection.has(index) || e.detail < 2) {
-      setSelection(new Set());
-    }
+    } else if (!selection.has(index)) setSelection(new Set());
+    // A plain click on a selected photo may start a drag of the whole selection: clear on release.
+    else if (e.detail < 2) pendingClear.current = index;
     setFocus(index);
   };
 
+  const onContext = (index: number, e: React.MouseEvent) => {
+    e.preventDefault();
+    if (!view) return;
+    const inSel = selection.has(index);
+    if (!inSel) setSelection(new Set());
+    setFocus(index);
+    const idx = inSel ? [...selection] : [index];
+    const id = view.ids[index];
+    const band = lib.bands.find((b) => index >= b.start && index < b.end);
+    const album = albumOf(filter.album);
+    const scope = filter.folder ? "in this folder" : "in this view";
+    const all = async (): Promise<[number[], string]> => {
+      if (idx.length > 1) return [ids(idx), "in selection"];
+      const v = await fetchView({ filter: { ...filter, collapse_stacks: false }, sort: "time", desc: true });
+      return [Array.from(v.ids), scope];
+    };
+    const items = photoMenu({
+      count: idx.length,
+      stack: view.stack?.[band?.start ?? index] ?? 0,
+      unfolded: !!band,
+      missing: org.missing.has(id),
+      target: albumOf(target),
+      inAlbum: album?.kind === "manual" ? album : undefined,
+      scope,
+      canReveal: !!window.nr,
+      keyword: () => setDialog({ palette: true }),
+      addToTarget: () => toTarget(idx),
+      removeFromAlbum: () => album && act.removeFromAlbum(album, ids(idx)),
+      stackSel: () => act.stack(ids(idx), id),
+      unstackSel: () => act.unstack(ids(idx), info),
+      toggleStack: () => toggleStack(index),
+      auto: (by) => all().then(([list, where]) => act.autoStack(list, by, where), onError),
+      locate: () => fetchPhoto(id).then((p) => act.locate(id, p), onError),
+      forget: () => act.forget(ids(idx).filter((x) => org.missing.has(x)), () => setSelection(new Set())),
+      reveal: () => fetchPhoto(id).then((p) => window.nr?.reveal(p.path), onError),
+    });
+    setMenu({ x: e.clientX, y: e.clientY, items });
+  };
+
   const Viewer = mode === "grid" ? null : VIEWERS[mode];
-  const total = folders.reduce((a, f) => a + f.count, 0);
   const rootName = (id: number) => roots.find((r) => r.id === id)?.path.split(/[\\/]/).filter(Boolean).pop() ?? `folder ${id}`;
+  const curAlbum = albumOf(filter.album);
 
   return (
     <div className={`app${panels ? "" : " bare"}`}>
       {panels && (
-        <aside className="left">
-          <FolderTree
-            folders={folders}
-            roots={roots}
-            total={total}
-            selected={spec.filter.folder}
-            onSelect={(folder) => setSpec({ ...spec, filter: { ...spec.filter, folder } })}
-            onAdded={loadPlaces}
-          />
-        </aside>
+        <LeftPanel
+          spec={spec}
+          setSpec={lib.setSpec}
+          folders={folders}
+          roots={roots}
+          org={org}
+          act={act}
+          target={target}
+          setTarget={setTarget}
+          kwIds={kwIds}
+          dragIds={() => dragIds}
+          onAdded={loadPlaces}
+          onSettings={() => setDialog({ settings: true })}
+          onSmart={(s) => setDialog({ smart: s })}
+          onMenu={setMenu}
+        />
       )}
       <main className="center">
         <FilterBar
           spec={spec}
-          onSpec={setSpec}
-          onText={(text) => setSpec((s) => ({ ...s, filter: { ...s.filter, text } }))}
+          onSpec={lib.setSpec}
+          onText={(text) => lib.setSpec((s) => ({ ...s, filter: { ...s.filter, text } }))}
           cellSize={cellSize}
           onCellSize={setCellSize}
           kind={kind}
           onKind={setKind}
+          albumOrder={curAlbum?.kind === "manual"}
+          onSaveSmart={() => setDialog({ smart: { parent: null, initial: filter } })}
         />
         {!view ? (
           <div className="empty">{error || "Loading library…"}</div>
+        ) : Viewer && !lib.ready ? (
+          <div className="empty">Unfolding stacks for culling…</div>
         ) : Viewer ? (
           <div className="viewer">
-            <Viewer
-              view={view}
-              version={version}
-              focus={focus}
-              selection={selection}
-              onFocus={setFocus}
-              onSelection={setSelection}
-              onMark={mark}
-              onExit={() => setMode("grid")}
-            />
+            <Viewer view={view} version={lib.version} focus={focus} selection={selection} onFocus={setFocus} onSelection={setSelection} onMark={lib.mark} onExit={() => setMode("grid")} />
           </div>
+        ) : filter.missing ? (
+          <MissingList view={view} focus={focus} selection={selection} onPointer={onPointer} onLocate={(i, p) => act.locate(view.ids[i], p)} onForget={(idx) => act.forget(ids(idx), () => setSelection(new Set()))} />
         ) : (
           <Grid
             view={view}
-            preserve={preserve}
-            version={version}
+            preserve={lib.preserve}
+            version={lib.version}
             kind={kind}
             cellSize={cellSize}
             focus={focus}
             selection={selection}
             thumbVer={thumbVer}
             onPointer={onPointer}
-            onOpen={(i) => {
-              setFocus(i);
-              setMode("loupe");
-            }}
+            onOpen={(i) => (setFocus(i), setMode("loupe"))}
             onLayout={onLayout}
+            bands={lib.bands}
+            isMissing={org.missing.ids.length ? org.missing.has : undefined}
+            onStack={toggleStack}
+            onClick={(i) => (pendingClear.current === i && setSelection(new Set()), (pendingClear.current = -1))}
+            onContext={onContext}
+            onDragStart={(i, e) => {
+              pendingClear.current = -1;
+              dragIds = selection.has(i) ? ids([...selection]) : [view.ids[i]];
+              e.dataTransfer.setData("application/x-nr-photos", String(dragIds.length));
+              e.dataTransfer.effectAllowed = "copy";
+            }}
           />
         )}
-        <footer className="status">
-          <span>{view ? `${view.count.toLocaleString()} photos` : ""}</span>
-          {selection.size > 0 && <span>{selection.size.toLocaleString()} selected</span>}
-          {jobs.map((j) => (
-            <span key={j.root} className="job">
-              {jobText(j, rootName(j.root))}
-            </span>
-          ))}
-          {notice && <span className="notice">{notice}</span>}
-          <span className="spacer" />
-          <span className="dim">view {took.toFixed(0)} ms</span>
-          {error && <span className="err">{error}</span>}
-        </footer>
+        <QuickBar ids={quickIds} paths={org.paths} chips={kw.chips} targets={kwTargets} onToggle={toggleKw} onChange={(q) => org.saveSettings({ quick_keywords: q })} onCreate={(p) => createKeyword(p).then((id) => (org.refreshKeywords(), id))} />
+        <StatusBar
+          count={view ? view.count : null}
+          selected={selection.size}
+          album={curAlbum}
+          jobs={jobs}
+          rootName={rootName}
+          notice={notice}
+          xmpFail={xmpFail}
+          onXmpFail={() => setXmpFail("")}
+          took={lib.took}
+          error={error}
+          onError={() => setError("")}
+        />
       </main>
       {panels && (
         <aside className="right">
@@ -274,10 +294,30 @@ export function App() {
             marks={view?.count ? view.info[Math.min(focus, view.count - 1)] : null}
             count={selection.size || 1}
             info={info}
-            onMark={(change) => mark(targets(), change)}
+            onMark={(change) => lib.mark(targets(), change)}
+            xmpWrite={org.settings.xmp_write && !org.settings.xmp_env_off}
+            onLocate={info ? () => act.locate(info.id, info) : undefined}
+            keywords={
+              <KeywordPanel
+                paths={org.paths}
+                chips={kw.chips}
+                targets={kwIds.length}
+                sampled={kw.sampled}
+                loading={kw.loading}
+                onAdd={(p) => act.addKeyword(kwIds, p)}
+                onRemove={(id) => act.removeKeyword(kwIds, id)}
+                onQuick={addQuick}
+              />
+            }
           />
         </aside>
       )}
+      {menu && <Menu {...menu} onClose={() => setMenu(null)} />}
+      {dialog && "confirm" in dialog && <Confirm spec={dialog.confirm} onClose={close} />}
+      {dialog && "path" in dialog && <PathPrompt spec={dialog.path} onClose={close} />}
+      {dialog && "settings" in dialog && <SettingsDialog settings={org.settings} onSave={org.saveSettings} onClose={close} />}
+      {dialog && "smart" in dialog && <SmartEditor spec={dialog.smart} albums={org.albums} folders={folders} paths={org.paths} onSave={(name, f) => act.saveSmart(dialog.smart, name, f)} onClose={close} />}
+      {dialog && "palette" in dialog && <Palette paths={org.paths} chips={kw.chips} targets={kwTargets} onToggle={(p) => act.toggleKeyword(kwIds, p, kw.chips)} onClose={close} />}
     </div>
   );
 }

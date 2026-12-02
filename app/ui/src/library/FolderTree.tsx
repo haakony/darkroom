@@ -8,6 +8,15 @@ interface Props {
   selected: number | undefined;
   onSelect: (id: number | undefined) => void;
   onAdded: () => void;
+  /** "All photographs" is the source (no folder, album or missing filter). */
+  allOn?: boolean;
+  missingCount?: number;
+  missingOn?: boolean;
+  onMissing?: () => void;
+  /** Missing photos per root; a root whose photos are all missing is offline. */
+  missingPerRoot?: Map<number, number>;
+  onRelink?: (root: Root) => void;
+  onSettings?: () => void;
 }
 
 interface Node {
@@ -55,7 +64,8 @@ function buildGroups(folders: Folder[], roots: Root[]): Group[] {
   return [...groups.values()];
 }
 
-export function FolderTree({ folders, roots, total, selected, onSelect, onAdded }: Props) {
+export function FolderTree({ folders, roots, total, selected, onSelect, onAdded, ...more }: Props) {
+  const { allOn = selected === undefined, missingCount = 0, missingOn, onMissing, missingPerRoot, onRelink, onSettings } = more;
   const [open, setOpen] = useState<Set<number>>(new Set());
   const [adding, setAdding] = useState(false);
   const [path, setPath] = useState("");
@@ -108,12 +118,28 @@ export function FolderTree({ folders, roots, total, selected, onSelect, onAdded 
 
   return (
     <div className="tree">
-      <div className="panel-title">Library</div>
-      <div className={`tree-row${selected === undefined ? " on" : ""}`} onClick={() => onSelect(undefined)}>
+      <div className="panel-title with-action">
+        Library
+        {onSettings && (
+          <button className="add-folder" onClick={onSettings} title="Catalog settings">
+            ⚙ Settings
+          </button>
+        )}
+      </div>
+      <div className={`tree-row${allOn ? " on" : ""}`} onClick={() => onSelect(undefined)}>
         <span className="twisty" />
         <span className="tree-name">All photographs</span>
         <span className="tree-count">{total.toLocaleString()}</span>
       </div>
+      {missingCount > 0 && (
+        <div className={`tree-row missing-row${missingOn ? " on" : ""}`} onClick={onMissing} title="Photos whose files cannot be found">
+          <span className="twisty" />
+          <span className="tree-name">
+            <span className="miss-dot">?</span> Missing files
+          </span>
+          <span className="tree-count">{missingCount.toLocaleString()}</span>
+        </div>
+      )}
       <div className="panel-title with-action">
         Folders
         <button className="add-folder" onClick={onAdd} title="Add a folder (read-only)">
@@ -133,21 +159,39 @@ export function FolderTree({ folders, roots, total, selected, onSelect, onAdded 
         </form>
       )}
       {msg && <div className="add-msg err">{msg}</div>}
-      {groups.map((g, i) => (
-        <div key={g.root?.id ?? `g${i}`} className="root-group">
-          {g.root && (
+      {groups.map((g, i) => {
+        const root = g.root;
+        const gone = root ? missingPerRoot?.get(root.id) ?? 0 : 0;
+        const offline = !!root && gone > 0 && gone >= root.photos;
+        return (
+        <div key={root?.id ?? `g${i}`} className={`root-group${offline ? " offline" : ""}`}>
+          {root && (
             <div
               className={`root-head${g.self && selected === g.self.f.id ? " on" : ""}`}
-              title={g.root.path}
+              title={offline ? `${root.path} is offline: no file of it can be found` : gone ? `${root.path}: ${gone.toLocaleString()} missing` : root.path}
               onClick={() => g.self && onSelect(g.self.f.id)}
             >
-              <span className="tree-name">{baseName(g.root.path)}</span>
-              <span className="tree-count">{(g.self?.total ?? g.root.photos).toLocaleString()}</span>
+              {gone > 0 && <span className="miss-dot">{offline ? "⚠" : "?"}</span>}
+              <span className="tree-name">{baseName(root.path)}</span>
+              {gone > 0 && onRelink && (
+                <button
+                  className="add-folder relink"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRelink(root);
+                  }}
+                >
+                  Relink…
+                </button>
+              )}
+              <span className="tree-count">{(g.self?.total ?? root.photos).toLocaleString()}</span>
             </div>
           )}
+          {offline && <div className="offline-note">Offline: drive missing or folder moved</div>}
           {g.nodes.map((n) => row(n, 0))}
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
