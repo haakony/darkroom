@@ -185,8 +185,11 @@ fn run(sh: &Shared, conn: &Connection, cat: &Mutex<Catalog>, events: &EventSink)
 fn mark_dirty(conn: &Connection, ids: &[u32]) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
     for id in ids {
-        tx.prepare_cached("UPDATE photos SET xmp_dirty = 1 WHERE id = ?1 AND synthetic = 0")?
-            .execute([id])?;
+        // Sidecars hold the master's marks; a virtual copy's own marks stay in the catalog.
+        tx.prepare_cached(
+            "UPDATE photos SET xmp_dirty = 1 WHERE id = ?1 AND synthetic = 0 AND master_id IS NULL",
+        )?
+        .execute([id])?;
     }
     tx.commit()?;
     Ok(())

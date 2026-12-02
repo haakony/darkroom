@@ -140,10 +140,15 @@ pub fn forget_missing(cat: &mut Catalog, images: &Images, ids: &[u32]) -> Result
                  WHERE p.stack_id = stacks.id AND p.id != ?1)",
             [id],
         )?;
+        let mut copies = tx.prepare_cached("SELECT id FROM photos WHERE master_id = ?1")?;
+        let copies: Vec<u32> = copies
+            .query_map([id], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
         // Keys are checked at commit, so the row and its one-photo stack go together.
         tx.execute("DELETE FROM photos WHERE id = ?1", [id])?;
         tx.execute("DELETE FROM stacks WHERE top_photo = ?1", [id])?;
         gone.push(id);
+        gone.extend(copies);
     }
     tx.commit()?;
     images.thumbs.remove(&gone)?;

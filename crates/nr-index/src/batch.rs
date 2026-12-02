@@ -177,16 +177,24 @@ impl Writer {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn set_missing(&mut self, ids: &[u32], missing: bool) -> Result<()> {
+    /// Flags photos and their virtual copies (which share the file); returns every id flagged.
+    pub fn set_missing(&mut self, ids: &[u32], missing: bool) -> Result<Vec<u32>> {
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut out = ids.to_vec();
         for id in ids {
-            tx.prepare_cached("UPDATE photos SET missing = ?2 WHERE id = ?1")?
+            tx.prepare_cached("UPDATE photos SET missing = ?2 WHERE id = ?1 OR master_id = ?1")?
                 .execute(params![id, missing as i64])?;
+            let mut copies = tx.prepare_cached("SELECT id FROM photos WHERE master_id = ?1")?;
+            for c in copies.query_map([id], |r| r.get(0))? {
+                out.push(c?);
+            }
         }
         tx.commit()?;
-        Ok(())
+        out.sort_unstable();
+        out.dedup();
+        Ok(out)
     }
 
     /// Missing photos anywhere in the catalog by (file name, size, capture time).

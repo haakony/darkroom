@@ -78,7 +78,7 @@ pub fn add(
             ],
         )?;
         let id: u32 = tx.query_row(
-            "SELECT id FROM photos WHERE folder_id = ?1 AND file_name = ?2",
+            "SELECT id FROM photos WHERE folder_id = ?1 AND file_name = ?2 AND master_id IS NULL",
             params![folder, img.file_name],
             |r| r.get(0),
         )?;

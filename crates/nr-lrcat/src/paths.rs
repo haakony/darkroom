@@ -82,9 +82,9 @@ pub fn ours(cat: &Catalog, fold: bool) -> Result<Ours> {
         dirs.insert(id, p);
     }
     let mut photos = HashMap::new();
-    let mut stmt = cat
-        .conn
-        .prepare("SELECT id, folder_id, file_name FROM photos WHERE synthetic = 0")?;
+    let mut stmt = cat.conn.prepare(
+        "SELECT id, folder_id, file_name FROM photos WHERE synthetic = 0 AND master_id IS NULL",
+    )?;
     let rows = stmt.query_map([], |r| {
         Ok((
             r.get::<_, u32>(0)?,

@@ -157,9 +157,9 @@ fn set_missing(ctx: &Ctx, w: &mut Writer, ids: &[u32], missing: bool) -> Result<
     if ids.is_empty() {
         return Ok(());
     }
-    w.set_missing(ids, missing)?;
+    let ids = w.set_missing(ids, missing)?;
     let mut cat = ctx.cat.lock().unwrap_or_else(|e| e.into_inner());
-    for id in ids {
+    for id in &ids {
         if missing {
             cat.index.missing.insert(*id);
         } else {
