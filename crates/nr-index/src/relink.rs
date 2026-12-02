@@ -90,7 +90,8 @@ pub fn relink_photo(
     let folder = ensure_folder(&tx, &mut known, root_id, &rel, &mut out)?;
     let other: Option<u32> = tx
         .query_row(
-            "SELECT id FROM photos WHERE folder_id = ?1 AND file_name = ?2 AND id != ?3",
+            "SELECT id FROM photos WHERE folder_id = ?1 AND file_name = ?2 AND id != ?3
+             AND master_id IS NULL",
             params![folder, name, id],
             |r| r.get(0),
         )
@@ -98,9 +99,11 @@ pub fn relink_photo(
     if let Some(o) = other {
         return bad(format!("that file is already in the catalog as photo {o}"));
     }
+    // Virtual copies of the photo follow it to the new file.
     tx.execute(
         "UPDATE photos SET folder_id = ?2, file_name = ?3, file_size = ?4, file_mtime = ?5,
-             format = ?6, missing = 0, thumb_ver = thumb_ver + 1 WHERE id = ?1",
+             format = ?6, missing = 0, thumb_ver = thumb_ver + 1
+         WHERE id = ?1 OR master_id = ?1",
         params![
             id,
             folder,

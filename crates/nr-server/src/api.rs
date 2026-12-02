@@ -33,6 +33,7 @@ pub fn router(state: Arc<AppState>, ui: Option<PathBuf>) -> Router {
     app = app.merge(crate::files::routes());
     app = app.merge(crate::geo::routes());
     app = app.merge(crate::lrcat::routes());
+    app = app.merge(crate::develop::routes());
     if let Some(dir) = ui {
         let index = dir.join("index.html");
         app = app.fallback_service(

@@ -2,15 +2,18 @@ mod album_edit;
 pub mod albums;
 mod bulk;
 pub mod clusters;
+pub mod edits;
 pub mod geo;
 pub mod geo_edit;
 mod history;
 pub mod index;
 mod keyword_edit;
 pub mod keywords;
+pub mod luts;
 mod marks;
 pub mod org;
 pub mod places;
+pub mod presets;
 pub mod schema;
 mod stack_auto;
 pub mod stacks;
@@ -18,6 +21,7 @@ pub mod text;
 pub mod view;
 
 pub use album_edit::{AlbumOut, AlbumsChanged};
+pub use edits::{EditsChanged, HistoryEntry};
 pub use history::Undone;
 pub use keyword_edit::{KeywordOut, KeywordsChanged};
 pub use org::{KeywordRef, Refused};
@@ -34,6 +38,8 @@ pub struct Catalog {
     pub index: PhotoIndex,
     /// Called with photo ids after their marks or keywords change (sidecar writes).
     pub photos_changed: Vec<org::PhotosHook>,
+    /// Called with photo ids after their edit document changes (thumbnail refresh).
+    pub edits_changed: Vec<org::PhotosHook>,
 }
 
 /// A change to ratings, flags or labels; fields left out stay as they are.
@@ -79,6 +85,10 @@ pub struct PhotoInfo {
     pub xmp: &'static str,
     /// Nearest city to the photo's location, from the built-in GeoNames table.
     pub place: Option<places::Place>,
+    /// Bumped on every saved edit, undo or redo of an edit.
+    pub edit_ver: u32,
+    /// For a virtual copy, the photo whose file it shares.
+    pub master: Option<u32>,
 }
 
 impl Catalog {
@@ -91,6 +101,7 @@ impl Catalog {
             conn,
             index,
             photos_changed: Vec::new(),
+            edits_changed: Vec::new(),
         })
     }
 
@@ -165,18 +176,29 @@ impl Catalog {
                         missing: false,
                         xmp: "none",
                         place: None,
+                        edit_ver: 0,
+                        master: None,
                     })
                 },
             )
             .optional()?
             .map(|mut p| {
                 let files = self.conn.query_row(
-                    "SELECT missing, xmp_state FROM photos WHERE id = ?1",
+                    "SELECT missing, xmp_state, edit_ver, master_id FROM photos WHERE id = ?1",
                     [id],
-                    |r| Ok((r.get::<_, i64>(0)? != 0, r.get::<_, i64>(1)?)),
+                    |r| {
+                        Ok((
+                            r.get::<_, i64>(0)? != 0,
+                            r.get::<_, i64>(1)?,
+                            r.get(2)?,
+                            r.get(3)?,
+                        ))
+                    },
                 );
-                if let Ok((missing, state)) = files {
+                if let Ok((missing, state, edit_ver, master)) = files {
                     p.missing = missing;
+                    p.edit_ver = edit_ver;
+                    p.master = master;
                     p.xmp = ["none", "read", "written", "failed"]
                         .get(state as usize)
                         .copied()
@@ -203,6 +225,8 @@ pub fn now() -> i64 {
 mod tests;
 #[cfg(test)]
 mod tests_albums;
+#[cfg(test)]
+mod tests_develop;
 #[cfg(test)]
 mod tests_geo;
 #[cfg(test)]

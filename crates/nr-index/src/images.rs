@@ -13,7 +13,7 @@ use nr_catalog::Catalog;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Everything needed to render one photo.
 #[derive(Clone, Debug)]
@@ -26,7 +26,12 @@ pub struct Source {
     pub synthetic: bool,
     pub color: u32,
     pub aspect: f64,
+    /// The saved edit document (JSON), if any; virtual copies read their master's file.
+    pub edit: Option<String>,
 }
+
+/// Renders an edited photo at a long edge; set by the server's develop engine.
+pub type Renderer = Arc<dyn Fn(&Source, u32) -> Result<RgbImage> + Send + Sync>;
 
 pub struct Images {
     ro: Mutex<Connection>,
@@ -34,6 +39,7 @@ pub struct Images {
     pub cache: TierCache,
     looks: Sender<Look>,
     events: EventSink,
+    renderer: OnceLock<Renderer>,
 }
 
 const THUMB_QUALITY: u8 = 80;
@@ -54,15 +60,23 @@ impl Images {
             cache: TierCache::open(&cat_dir.join("cache"), cache_cap)?,
             looks: looks::spawn(&db, cat, events.clone())?,
             events,
+            renderer: OnceLock::new(),
         })
+    }
+
+    /// Makes tiers of photos with an edit render through `r` (first call wins).
+    pub fn set_renderer(&self, r: Renderer) {
+        let _ = self.renderer.set(r);
     }
 
     pub fn source(&self, id: u32) -> Result<Option<Source>> {
         let conn = self.ro.lock().unwrap_or_else(|e| e.into_inner());
         let mut stmt = conn.prepare_cached(
-            "SELECT r.path, f.rel_path, p.file_name, p.format, p.orientation, p.thumb_ver,
-                    p.synthetic, p.avg_color, p.aspect
-             FROM photos p JOIN folders f ON f.id = p.folder_id JOIN roots r ON r.id = f.root_id
+            "SELECT r.path, f.rel_path, m.file_name, m.format, m.orientation, p.thumb_ver,
+                    p.synthetic, p.avg_color, p.aspect,
+                    (SELECT doc FROM edits WHERE photo_id = p.id)
+             FROM photos p JOIN photos m ON m.id = COALESCE(p.master_id, p.id)
+             JOIN folders f ON f.id = m.folder_id JOIN roots r ON r.id = f.root_id
              WHERE p.id = ?1",
         )?;
         Ok(stmt
@@ -80,6 +94,7 @@ impl Images {
                     synthetic: r.get::<_, i64>(6)? != 0,
                     color: r.get(7)?,
                     aspect: r.get(8)?,
+                    edit: r.get(9)?,
                 })
             })
             .optional()?)
@@ -130,6 +145,11 @@ impl Images {
     }
 
     fn render(&self, src: &Source, edge: u32) -> Result<RgbImage> {
+        if let (Some(_), Some(r)) = (&src.edit, self.renderer.get()) {
+            let (r, src) = (r.clone(), src.clone());
+            return std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || r(&src, edge)))
+                .map_err(|_| anyhow!("renderer panicked"))?;
+        }
         let format = src.format.ok_or_else(|| anyhow!("unknown format"))?;
         let (path, o) = (src.path.clone(), src.orientation);
         std::panic::catch_unwind(move || decode::load(&path, format, o, edge))

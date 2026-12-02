@@ -1,10 +1,10 @@
-//! One undo history for marks, keyword assignment, album membership and locations (`ops`).
+//! One undo history for marks, keywords, album membership, locations and edits (`ops`).
 
 use crate::geo_edit::{self, GpsChanged};
 use crate::index::Marks;
 use crate::keyword_edit::{KeywordsChanged, KeywordsOp, write_sets};
 use crate::keywords::SetChange;
-use crate::{Catalog, album_edit, marks, now};
+use crate::{Catalog, album_edit, edits, marks, now};
 use anyhow::Result;
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::Serialize;
@@ -21,6 +21,8 @@ pub enum Undone {
     Album(KeywordsChanged),
     /// `{id, lat, lon, place}`, as `POST /api/geo/place`.
     Gps(GpsChanged),
+    /// `[id, edit_ver]` of photos whose edit document changed.
+    Edit(edits::EditsChanged),
 }
 
 impl Undone {
@@ -30,6 +32,7 @@ impl Undone {
             Undone::Keywords(_) => "keywords",
             Undone::Album(_) => "album",
             Undone::Gps(_) => "gps",
+            Undone::Edit(_) => "edit",
         }
     }
 }
@@ -49,6 +52,7 @@ enum Plan {
     Keywords(Vec<SetChange>, KeywordsChanged),
     Album(u32, Vec<(u32, Option<f64>)>),
     Gps(GpsChanged),
+    Edit(edits::EditsChanged),
 }
 
 impl Catalog {
@@ -67,10 +71,10 @@ impl Catalog {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let sql = if undo {
-            "SELECT id, kind, payload FROM ops WHERE kind IN ('marks', 'keywords', 'album', 'gps')
+            "SELECT id, kind, payload FROM ops WHERE kind IN ('marks', 'keywords', 'album', 'gps', 'edit')
              AND undone = 0 ORDER BY id DESC LIMIT 1"
         } else {
-            "SELECT id, kind, payload FROM ops WHERE kind IN ('marks', 'keywords', 'album', 'gps')
+            "SELECT id, kind, payload FROM ops WHERE kind IN ('marks', 'keywords', 'album', 'gps', 'edit')
              AND undone = 1 ORDER BY id ASC LIMIT 1"
         };
         let op: Option<(i64, String, String)> = tx
@@ -105,6 +109,7 @@ impl Catalog {
                 list.retain(|c| ix.row_of.contains_key(&c.0));
                 Plan::Gps(geo_edit::write(&tx, &list)?)
             }
+            "edit" => Plan::Edit(edits::write(&tx, &edits::plan(&payload, undo)?)?),
             _ => {
                 let (album, list) = album_edit::plan(ix, &payload, undo)?;
                 album_edit::write(&tx, album, &list)?;
@@ -133,6 +138,10 @@ impl Catalog {
                 Undone::Album(self.albums_of(&ids)?)
             }
             Plan::Gps(placed) => Undone::Gps(self.patch_gps(placed)),
+            Plan::Edit(changed) => {
+                self.on_edits_changed(&changed);
+                Undone::Edit(changed)
+            }
         }))
     }
 }

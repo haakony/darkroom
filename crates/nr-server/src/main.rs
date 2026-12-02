@@ -1,5 +1,6 @@
 mod api;
 mod auth;
+mod develop;
 mod files;
 mod geo;
 mod live;
@@ -8,6 +9,10 @@ mod organise;
 mod settings;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_develop;
+#[cfg(test)]
+mod tests_edit;
 #[cfg(test)]
 mod tests_files;
 #[cfg(test)]
@@ -32,6 +37,8 @@ pub struct AppState {
     pub cat: Arc<Mutex<Catalog>>,
     pub images: Arc<Images>,
     pub indexer: Indexer,
+    /// Develop engine: proxies, LUTs, edited-tier refresh.
+    pub develop: Arc<develop::Develop>,
     /// Sidecar auto-write; `None` when `NR_XMP_WRITE=0`.
     pub xmp: Option<XmpQueue>,
     /// JSON event messages for `WS /api/events`.
@@ -61,6 +68,7 @@ impl AppState {
             sink.clone(),
             cache_mb << 20,
         )?);
+        let develop = develop::Develop::start(cat.clone(), images.clone(), events.clone())?;
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         let threads = std::env::var("NR_INDEX_THREADS")
             .ok()
@@ -88,6 +96,7 @@ impl AppState {
             cat,
             images,
             indexer,
+            develop,
             xmp,
             events,
             renders: Semaphore::new((cores / 2).clamp(2, 16)),
