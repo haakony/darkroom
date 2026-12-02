@@ -2,7 +2,7 @@ use anyhow::{Result, bail};
 use rusqlite::Connection;
 
 // Each entry upgrades the schema by one version; never edit a shipped entry.
-const MIGRATIONS: &[&str] = &[
+pub(crate) const MIGRATIONS: &[&str] = &[
     r#"
 CREATE TABLE roots (
     id    INTEGER PRIMARY KEY,
@@ -117,6 +117,103 @@ ALTER TABLE photos ADD COLUMN xmp_dirty INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX photos_xmp_dirty ON photos(id) WHERE xmp_dirty = 1;
 CREATE INDEX photos_missing ON photos(id) WHERE missing = 1;
 "#,
+    // 6 (develop): virtual copies share a file, so (folder, name) is unique only for masters.
+    r#"
+CREATE TABLE photos_new (
+    id           INTEGER PRIMARY KEY,
+    folder_id    INTEGER NOT NULL REFERENCES folders(id),
+    file_name    TEXT NOT NULL,
+    file_size    INTEGER NOT NULL,
+    file_mtime   INTEGER NOT NULL,
+    format       TEXT NOT NULL,
+    width        INTEGER,
+    height       INTEGER,
+    orientation  INTEGER NOT NULL DEFAULT 1,
+    capture_time INTEGER,
+    camera       TEXT,
+    lens         TEXT,
+    iso          INTEGER,
+    aperture     REAL,
+    shutter      REAL,
+    focal        REAL,
+    gps_lat      REAL,
+    gps_lon      REAL,
+    rating       INTEGER NOT NULL DEFAULT 0,
+    flag         INTEGER NOT NULL DEFAULT 0,
+    label        INTEGER NOT NULL DEFAULT 0,
+    avg_color    INTEGER NOT NULL DEFAULT 8421504,
+    thumb_ver    INTEGER NOT NULL DEFAULT 0,
+    synthetic    INTEGER NOT NULL DEFAULT 0,
+    added_time   INTEGER NOT NULL,
+    aspect       REAL NOT NULL DEFAULT 1.5,
+    stack_id     INTEGER REFERENCES stacks(id),
+    missing      INTEGER NOT NULL DEFAULT 0,
+    xmp_mtime    INTEGER,
+    xmp_state    INTEGER NOT NULL DEFAULT 0,
+    xmp_base     TEXT,
+    xmp_dirty    INTEGER NOT NULL DEFAULT 0,
+    master_id    INTEGER REFERENCES photos(id) ON DELETE CASCADE,
+    edit_ver     INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO photos_new (id, folder_id, file_name, file_size, file_mtime, format, width, height,
+    orientation, capture_time, camera, lens, iso, aperture, shutter, focal, gps_lat, gps_lon,
+    rating, flag, label, avg_color, thumb_ver, synthetic, added_time, aspect, stack_id, missing,
+    xmp_mtime, xmp_state, xmp_base, xmp_dirty)
+SELECT id, folder_id, file_name, file_size, file_mtime, format, width, height,
+    orientation, capture_time, camera, lens, iso, aperture, shutter, focal, gps_lat, gps_lon,
+    rating, flag, label, avg_color, thumb_ver, synthetic, added_time, aspect, stack_id, missing,
+    xmp_mtime, xmp_state, xmp_base, xmp_dirty FROM photos;
+DROP TABLE photos;
+ALTER TABLE photos_new RENAME TO photos;
+CREATE UNIQUE INDEX photos_file ON photos(folder_id, file_name) WHERE master_id IS NULL;
+CREATE INDEX photos_folder ON photos(folder_id);
+CREATE INDEX photos_stack ON photos(stack_id) WHERE stack_id IS NOT NULL;
+CREATE INDEX photos_xmp_dirty ON photos(id) WHERE xmp_dirty = 1;
+CREATE INDEX photos_missing ON photos(id) WHERE missing = 1;
+CREATE INDEX photos_master ON photos(master_id) WHERE master_id IS NOT NULL;
+CREATE TRIGGER photos_leave_stack AFTER DELETE ON photos WHEN OLD.stack_id IS NOT NULL
+BEGIN
+    UPDATE photos SET stack_id = NULL WHERE stack_id = OLD.stack_id
+        AND (SELECT COUNT(*) FROM photos WHERE stack_id = OLD.stack_id) < 2;
+    DELETE FROM stacks WHERE id = OLD.stack_id
+        AND NOT EXISTS (SELECT 1 FROM photos WHERE stack_id = OLD.stack_id);
+    UPDATE stacks SET top_photo = (SELECT MIN(id) FROM photos WHERE stack_id = OLD.stack_id)
+        WHERE id = OLD.stack_id AND top_photo = OLD.id;
+END;
+CREATE TABLE edits (
+    photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+    doc      TEXT NOT NULL,
+    time     INTEGER NOT NULL
+);
+CREATE TABLE edit_history (
+    id       INTEGER PRIMARY KEY,
+    photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+    n        INTEGER NOT NULL,
+    time     INTEGER NOT NULL,
+    label    TEXT NOT NULL,
+    doc      TEXT,
+    UNIQUE (photo_id, n)
+);
+CREATE TABLE presets (
+    id      INTEGER PRIMARY KEY,
+    name    TEXT NOT NULL,
+    doc     TEXT NOT NULL,
+    created INTEGER NOT NULL
+);
+CREATE TABLE luts (
+    id    INTEGER PRIMARY KEY,
+    name  TEXT NOT NULL,
+    kind  TEXT NOT NULL,
+    size  INTEGER NOT NULL,
+    hash  TEXT UNIQUE,
+    data  BLOB,
+    added INTEGER NOT NULL
+);
+INSERT INTO luts (id, name, kind, size, added) VALUES
+    (1, 'Warm Film', 'builtin', 33, 0), (2, 'Cool Matte', 'builtin', 33, 0),
+    (3, 'Teal & Orange', 'builtin', 33, 0), (4, 'Classic Mono', 'builtin', 33, 0),
+    (5, 'Faded Summer', 'builtin', 33, 0), (6, 'Bleach Bypass', 'builtin', 33, 0);
+"#,
 ];
 
 pub fn open(path: &std::path::Path) -> Result<Connection> {
@@ -139,11 +236,23 @@ fn migrate(conn: &Connection) -> Result<()> {
     if version > MIGRATIONS.len() {
         bail!("catalog is from a newer version of Negative Room (schema {version})");
     }
+    if version == MIGRATIONS.len() {
+        return Ok(());
+    }
+    // Table rebuilds (6) drop a referenced table; cascades must not fire meanwhile.
+    conn.execute_batch("PRAGMA foreign_keys = OFF")?;
     for (i, sql) in MIGRATIONS.iter().enumerate().skip(version) {
         let tx = conn.unchecked_transaction()?;
         tx.execute_batch(sql)?;
         tx.pragma_update(None, "user_version", (i + 1) as i64)?;
         tx.commit()?;
     }
+    let broken: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| {
+        r.get(0)
+    })?;
+    if broken > 0 {
+        eprintln!("catalog: {broken} rows reference missing parents after migration");
+    }
+    conn.execute_batch("PRAGMA foreign_keys = ON")?;
     Ok(())
 }

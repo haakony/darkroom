@@ -1,9 +1,9 @@
-//! One undo history for marks, keyword assignment and album membership (the `ops` table).
+//! One undo history for marks, keywords, album membership and edits (the `ops` table).
 
 use crate::index::Marks;
 use crate::keyword_edit::{KeywordsChanged, KeywordsOp, write_sets};
 use crate::keywords::SetChange;
-use crate::{Catalog, album_edit, marks, now};
+use crate::{Catalog, album_edit, edits, marks, now};
 use anyhow::Result;
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::Serialize;
@@ -18,6 +18,8 @@ pub enum Undone {
     Keywords(KeywordsChanged),
     /// `[id, [album ids]]`, as `POST /api/albums/{id}/photos`.
     Album(KeywordsChanged),
+    /// `[id, edit_ver]` of photos whose edit document changed.
+    Edit(edits::EditsChanged),
 }
 
 impl Undone {
@@ -26,6 +28,7 @@ impl Undone {
             Undone::Marks(_) => "marks",
             Undone::Keywords(_) => "keywords",
             Undone::Album(_) => "album",
+            Undone::Edit(_) => "edit",
         }
     }
 }
@@ -44,6 +47,7 @@ enum Plan {
     Marks(Vec<(u32, Marks)>),
     Keywords(Vec<SetChange>, KeywordsChanged),
     Album(u32, Vec<(u32, Option<f64>)>),
+    Edit(edits::EditsChanged),
 }
 
 impl Catalog {
@@ -62,10 +66,10 @@ impl Catalog {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let sql = if undo {
-            "SELECT id, kind, payload FROM ops WHERE kind IN ('marks', 'keywords', 'album')
+            "SELECT id, kind, payload FROM ops WHERE kind IN ('marks', 'keywords', 'album', 'edit')
              AND undone = 0 ORDER BY id DESC LIMIT 1"
         } else {
-            "SELECT id, kind, payload FROM ops WHERE kind IN ('marks', 'keywords', 'album')
+            "SELECT id, kind, payload FROM ops WHERE kind IN ('marks', 'keywords', 'album', 'edit')
              AND undone = 1 ORDER BY id ASC LIMIT 1"
         };
         let op: Option<(i64, String, String)> = tx
@@ -95,6 +99,7 @@ impl Catalog {
                     .collect();
                 Plan::Keywords(write_sets(&tx, &targets)?, targets)
             }
+            "edit" => Plan::Edit(edits::write(&tx, &edits::plan(&payload, undo)?)?),
             _ => {
                 let (album, list) = album_edit::plan(ix, &payload, undo)?;
                 album_edit::write(&tx, album, &list)?;
@@ -121,6 +126,10 @@ impl Catalog {
                 self.apply_positions(album, &list);
                 let ids: Vec<u32> = list.iter().map(|p| p.0).collect();
                 Undone::Album(self.albums_of(&ids)?)
+            }
+            Plan::Edit(changed) => {
+                self.on_edits_changed(&changed);
+                Undone::Edit(changed)
             }
         }))
     }

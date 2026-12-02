@@ -999,6 +999,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "jpeg-encoder"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0370574b86f7eca156b9f298392b5e69a23f8c86f3f865add60bbc2e79467a6"
+
+[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1537,6 +1543,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "nr-image"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "fast_image_resize",
+ "image",
+ "jpeg-encoder",
+ "kamadak-exif",
+ "libheif-rs",
+ "memchr",
+ "moxcms",
+ "rawler",
+ "rayon",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "nr-index"
 version = "0.1.0"
 dependencies = [
@@ -1549,8 +1575,8 @@ dependencies = [
  "memchr",
  "notify",
  "nr-catalog",
+ "nr-image",
  "nr-xmp",
- "rawler",
  "rayon",
  "rusqlite",
  "serde",
@@ -1569,9 +1595,11 @@ dependencies = [
  "futures-util",
  "image",
  "nr-catalog",
+ "nr-image",
  "nr-index",
  "nr-xmp",
  "rand 0.10.4",
+ "rayon",
  "rusqlite",
  "serde",
  "serde_json",

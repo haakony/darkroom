@@ -1,6 +1,6 @@
 //! Decodes any supported photo to an upright RGB image no larger than a given edge.
 
-use crate::{Format, RawKind, THUMB_EDGE, preview};
+use crate::{Format, RawKind, preview};
 use anyhow::{Context, Result, anyhow};
 use fast_image_resize::{FilterType, ResizeAlg, ResizeOptions, Resizer};
 use image::{DynamicImage, RgbImage, metadata::Orientation};
@@ -34,11 +34,14 @@ fn to_rgb8(img: DynamicImage) -> RgbImage {
     }
 }
 
+/// Embedded previews smaller than this are not used; the sensor data is developed instead.
+pub const MIN_PREVIEW_EDGE: u32 = 384;
+
 /// The embedded preview when it is at least thumbnail size, otherwise a full
 /// development of the sensor data (slow, but some phone DNGs carry no usable preview).
 fn raw(path: &Path, kind: RawKind) -> Result<DynamicImage> {
     if let Some((e, jpeg)) = preview::largest(path, kind)?
-        && e.long_edge() >= THUMB_EDGE
+        && e.long_edge() >= MIN_PREVIEW_EDGE
     {
         return Ok(image::load_from_memory_with_format(
             &jpeg,
@@ -50,7 +53,7 @@ fn raw(path: &Path, kind: RawKind) -> Result<DynamicImage> {
 }
 
 #[cfg(feature = "heif")]
-fn heif(path: &Path) -> Result<DynamicImage> {
+pub fn heif(path: &Path) -> Result<DynamicImage> {
     use libheif_rs::{ColorSpace, HeifContext, LibHeif, RgbChroma};
     let mut ctx = HeifContext::read_from_file(path.to_str().context("path is not UTF-8")?)?;
     // libheif would start a thread per core for every image; callers already run in parallel.
@@ -71,7 +74,7 @@ fn heif(path: &Path) -> Result<DynamicImage> {
 }
 
 #[cfg(not(feature = "heif"))]
-fn heif(_: &Path) -> Result<DynamicImage> {
+pub fn heif(_: &Path) -> Result<DynamicImage> {
     anyhow::bail!("this build has no HEIF support")
 }
 
@@ -87,7 +90,7 @@ pub fn fit(w: u32, h: u32, edge: u32) -> (u32, u32) {
     )
 }
 
-fn shrink(img: RgbImage, edge: u32) -> Result<RgbImage> {
+pub fn shrink(img: RgbImage, edge: u32) -> Result<RgbImage> {
     let (w, h) = fit(img.width(), img.height(), edge);
     if (w, h) == img.dimensions() {
         return Ok(img);

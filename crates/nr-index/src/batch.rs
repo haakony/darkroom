@@ -55,7 +55,8 @@ impl Writer {
     pub fn known(&self) -> Result<Known> {
         let mut stmt = self.conn.prepare(
             "SELECT p.id, f.rel_path, p.file_name, p.file_size, p.file_mtime
-             FROM photos p JOIN folders f ON f.id = p.folder_id WHERE f.root_id = ?1",
+             FROM photos p JOIN folders f ON f.id = p.folder_id
+             WHERE f.root_id = ?1 AND p.master_id IS NULL",
         )?;
         let rows = stmt.query_map([self.root_id], |r| {
             let size: i64 = r.get(3)?;
@@ -192,7 +193,7 @@ impl Writer {
     pub fn missing_candidates(&self) -> Result<HashMap<(String, u64, i64), u32>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, file_name, file_size, capture_time, file_mtime FROM photos
-             WHERE missing = 1 AND synthetic = 0 ORDER BY id DESC",
+             WHERE missing = 1 AND synthetic = 0 AND master_id IS NULL ORDER BY id DESC",
         )?;
         let rows = stmt.query_map([], |r| {
             let time: Option<i64> = r.get(3)?;
@@ -221,6 +222,11 @@ impl Writer {
             let folder = ensure_folder(&tx, &mut self.folders, self.root_id, &f.rel_dir, out)?;
             tx.prepare_cached(
                 "UPDATE photos SET folder_id = ?2, file_mtime = ?3, missing = 0 WHERE id = ?1",
+            )?
+            .execute(params![id, folder, f.mtime])?;
+            tx.prepare_cached(
+                "UPDATE photos SET folder_id = ?2, file_mtime = ?3, missing = 0
+                 WHERE master_id = ?1",
             )?
             .execute(params![id, folder, f.mtime])?;
             placed.push((*id, folder));
