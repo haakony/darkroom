@@ -37,12 +37,17 @@ pub fn canonical(path: &str) -> Result<PathBuf, BadPath> {
     if !p.is_dir() {
         return Err(BadPath(format!("not a folder: {trimmed}")));
     }
+    Ok(plain(p))
+}
+
+/// `p` without Windows' `\\?\` verbatim prefix.
+pub fn plain(p: PathBuf) -> PathBuf {
     let s = p.to_string_lossy();
-    Ok(match s.strip_prefix(r"\\?\") {
+    match s.strip_prefix(r"\\?\") {
         Some(rest) if rest.starts_with(r"UNC\") => PathBuf::from(format!(r"\\{}", &rest[4..])),
         Some(rest) => PathBuf::from(rest),
         None => p,
-    })
+    }
 }
 
 /// Every root's id and path.

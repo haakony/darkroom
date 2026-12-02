@@ -148,6 +148,7 @@ async fn keyword_routes() {
     .await;
     assert_eq!(ch["changed"][0][1].as_array().unwrap().len(), 1);
     let undone = json(&app, "POST", "/api/undo", None).await;
+    assert_eq!(undone["kind"], "keywords");
     assert_eq!(undone["changed"][0][0], 2);
     assert_eq!(undone["changed"][0][1].as_array().unwrap().len(), 2);
     let gone = json(&app, "DELETE", &uri, None).await;
@@ -191,7 +192,7 @@ async fn album_and_stack_routes() {
     let (ids, _) = view(&app, json!({"filter": {"album": set, "rating_min": 2}})).await;
     assert_eq!(ids, [2, 4]);
     let undone = json(&app, "POST", "/api/undo", None).await;
-    assert_eq!(undone, json!({"changed": [[1, []]]}));
+    assert_eq!(undone, json!({"kind": "album", "changed": [[1, []]]}));
     let list = json(&app, "GET", "/api/albums", None).await;
     let counts: Vec<(Value, Value)> = list
         .as_array()

@@ -104,3 +104,36 @@ fn set_look_and_new_folders_reach_views() {
     assert_eq!(v.extras[0].1[2], 500);
     assert!(cat.index.subtree(3).contains(&9));
 }
+
+#[test]
+fn missing_filter_and_change_hook() {
+    let (_d, mut cat) = fixture();
+    cat.conn
+        .execute("UPDATE photos SET missing = 1 WHERE id IN (2, 4)", [])
+        .unwrap();
+    cat.reload_index().unwrap();
+    let only = |m| ViewSpec {
+        filter: Filter {
+            missing: Some(m),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    assert_eq!(ids(&cat, only(true)), [2, 4]);
+    assert_eq!(ids(&cat, only(false)), [1, 3, 5]);
+    let p = cat.photo(2).unwrap().unwrap();
+    assert_eq!((p.missing, p.xmp), (true, "none"));
+
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let s = seen.clone();
+    cat.photos_changed
+        .push(Box::new(move |ids| s.lock().unwrap().push(ids.to_vec())));
+    let c = MarkChange {
+        rating: Some(2),
+        ..Default::default()
+    };
+    cat.set_marks(&[1, 3], &c).unwrap();
+    cat.undo().unwrap();
+    cat.redo().unwrap();
+    assert_eq!(*seen.lock().unwrap(), [vec![1, 3], vec![1, 3], vec![1, 3]]);
+}

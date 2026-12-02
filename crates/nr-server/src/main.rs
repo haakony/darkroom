@@ -1,16 +1,19 @@
 mod api;
 mod auth;
+mod files;
 mod live;
 mod organise;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_files;
 #[cfg(test)]
 mod tests_organise;
 mod thumbs;
 
 use anyhow::{Context, Result, bail};
 use nr_catalog::Catalog;
-use nr_index::{Event, Images, Indexer};
+use nr_index::{Event, Images, Indexer, Options, XmpQueue};
 use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
@@ -22,6 +25,8 @@ pub struct AppState {
     pub cat: Arc<Mutex<Catalog>>,
     pub images: Arc<Images>,
     pub indexer: Indexer,
+    /// Sidecar auto-write; `None` when `NR_XMP_WRITE=0`.
+    pub xmp: Option<XmpQueue>,
     /// JSON event messages for `WS /api/events`.
     pub events: broadcast::Sender<String>,
     /// Bounds decodes started by requests, so a scroll burst cannot exhaust memory.
@@ -54,11 +59,29 @@ impl AppState {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or((cores / 2).clamp(1, 12));
-        let indexer = Indexer::start(dir, cat.clone(), images.clone(), sink, threads)?;
+        let xmp = match nr_index::xmpq::enabled() {
+            true => Some(XmpQueue::start(
+                dir,
+                cat.clone(),
+                sink.clone(),
+                std::time::Duration::from_secs(1),
+            )?),
+            false => None,
+        };
+        if let Some(q) = &xmp {
+            cat.lock().unwrap().photos_changed.push(q.hook());
+        }
+        let opts = Options {
+            threads,
+            xmp: xmp.clone(),
+            watch: std::env::var("NR_WATCH").map_or(true, |v| v.trim() != "0"),
+        };
+        let indexer = Indexer::start_with(dir, cat.clone(), images.clone(), sink, opts)?;
         Ok(Arc::new(AppState {
             cat,
             images,
             indexer,
+            xmp,
             events,
             renders: Semaphore::new((cores / 2).clamp(2, 16)),
             token,
@@ -134,6 +157,9 @@ async fn main() -> Result<()> {
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown())
         .await?;
+    if let Some(q) = state.xmp.clone() {
+        tokio::task::spawn_blocking(move || q.flush(std::time::Duration::from_secs(10))).await?;
+    }
     Ok(())
 }
 

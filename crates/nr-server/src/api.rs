@@ -29,6 +29,7 @@ pub fn router(state: Arc<AppState>, ui: Option<PathBuf>) -> Router {
         .route("/api/previews/{id}", get(thumbs::preview))
         .route("/api/full/{id}", get(thumbs::full))
         .merge(crate::organise::routes());
+    app = app.merge(crate::files::routes());
     if let Some(dir) = ui {
         let index = dir.join("index.html");
         app = app.fallback_service(
@@ -148,10 +149,16 @@ async fn marks(State(st): St, Json(m): Json<MarksIn>) -> Result<Json<serde_json:
 
 async fn undo(State(st): St) -> Result<Json<serde_json::Value>, ApiError> {
     let changed = with_cat(&st, |cat| cat.undo()).await?;
-    Ok(Json(serde_json::json!({ "changed": changed })))
+    let kind = changed.as_ref().map(|c| c.kind());
+    Ok(Json(
+        serde_json::json!({ "kind": kind, "changed": changed }),
+    ))
 }
 
 async fn redo(State(st): St) -> Result<Json<serde_json::Value>, ApiError> {
     let changed = with_cat(&st, |cat| cat.redo()).await?;
-    Ok(Json(serde_json::json!({ "changed": changed })))
+    let kind = changed.as_ref().map(|c| c.kind());
+    Ok(Json(
+        serde_json::json!({ "kind": kind, "changed": changed }),
+    ))
 }

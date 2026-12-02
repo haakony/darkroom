@@ -27,6 +27,8 @@ pub enum Event {
     Photos { added: u64, changed: u64 },
     /// A thumbnail now exists or changed.
     Thumb { id: u32, ver: u32 },
+    /// Sidecar writes that failed in one batch, with the last reason.
+    Xmp { failed: u64, reason: String },
 }
 
 impl Event {
@@ -84,6 +86,14 @@ mod tests {
         );
         let thumb = Event::Thumb { id: 7, ver: 2 };
         assert_eq!(thumb.to_json(), r#"{"type":"thumb","id":7,"ver":2}"#);
+        let xmp = Event::Xmp {
+            failed: 2,
+            reason: "read-only".into(),
+        };
+        assert_eq!(
+            xmp.to_json(),
+            r#"{"type":"xmp","failed":2,"reason":"read-only"}"#
+        );
     }
 
     #[test]

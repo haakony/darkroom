@@ -109,6 +109,14 @@ BEGIN
         WHERE id = OLD.stack_id AND top_photo = OLD.id;
 END;
 "#,
+    // 5 (files): sidecar sync state.
+    r#"
+ALTER TABLE photos ADD COLUMN xmp_state INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE photos ADD COLUMN xmp_base TEXT;
+ALTER TABLE photos ADD COLUMN xmp_dirty INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX photos_xmp_dirty ON photos(id) WHERE xmp_dirty = 1;
+CREATE INDEX photos_missing ON photos(id) WHERE missing = 1;
+"#,
 ];
 
 pub fn open(path: &std::path::Path) -> Result<Connection> {

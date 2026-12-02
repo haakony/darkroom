@@ -2,7 +2,7 @@ use crate::text::TextIndex;
 use anyhow::Result;
 use rusqlite::Connection;
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Packed per-photo marks: rating in bits 0-2, flag in bits 3-4, colour label in bits 5-7.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -80,6 +80,8 @@ pub struct PhotoIndex {
     pub keywords: crate::keywords::KeywordIndex,
     pub albums: crate::albums::AlbumIndex,
     pub stacks: crate::stacks::StackIndex,
+    /// Ids of photos whose file is gone (kept with their marks until forgotten).
+    pub missing: HashSet<u32>,
 }
 
 /// A photo to add to a loaded index without reloading it.
@@ -140,6 +142,10 @@ impl PhotoIndex {
             let text = folder_text(r.get_ref(3)?.as_str()?, r.get_ref(2)?.as_str()?);
             ix.text.set_folder(id, &text);
         }
+        let mut mstmt = conn.prepare("SELECT id FROM photos WHERE missing = 1")?;
+        ix.missing = mstmt
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
         ix.row_of = ix
             .ids
             .iter()
@@ -206,14 +212,17 @@ impl PhotoIndex {
         self.text.set_folder(id, &folder_text(root_path, rel));
     }
 
-    /// Takes each photo's marks, keywords, albums and stack from `old`, for an index
-    /// loaded while they could change.
+    /// Takes each photo's marks, missing state, keywords, albums and stack from `old`,
+    /// for an index loaded while they could change.
     pub fn carry_marks(&mut self, old: &PhotoIndex) {
         for (r, id) in self.ids.iter().enumerate() {
             if let Some(&o) = old.row_of.get(id) {
                 self.marks[r] = old.marks[o as usize];
             }
         }
+        self.missing.retain(|id| !old.row_of.contains_key(id));
+        let kept = old.missing.iter().filter(|id| self.row_of.contains_key(id));
+        self.missing.extend(kept);
         self.carry_org(old);
     }
 

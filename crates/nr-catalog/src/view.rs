@@ -19,6 +19,8 @@ pub struct Filter {
     pub album: Option<u32>,
     /// Only unstacked photos and stack tops.
     pub collapse_stacks: bool,
+    /// Only photos whose file is missing (true) or present (false).
+    pub missing: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -176,6 +178,8 @@ fn keeper<'a>(ix: &'a PhotoIndex, f: &'a Filter, depth: u8) -> impl Fn(u32) -> b
             && label_ok & (1 << m.label()) != 0
             && folders.as_ref().is_none_or(|s| s.contains(&ix.folder[r]))
             && org.as_ref().is_none_or(|o| o[r])
+            && f.missing
+                .is_none_or(|m| ix.missing.contains(&ix.ids[r]) == m)
     }
 }
 

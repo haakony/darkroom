@@ -69,6 +69,9 @@ pub struct PhotoInfo {
     /// Manual albums holding the photo.
     pub albums: Vec<u32>,
     pub stack: Option<org::PhotoStack>,
+    pub missing: bool,
+    /// Sidecar state: "none", "read", "written" or "failed".
+    pub xmp: &'static str,
 }
 
 impl Catalog {
@@ -137,10 +140,27 @@ impl Catalog {
                         keywords: Vec::new(),
                         albums: Vec::new(),
                         stack: None,
+                        missing: false,
+                        xmp: "none",
                     })
                 },
             )
-            .optional()?;
+            .optional()?
+            .map(|mut p| {
+                let files = self.conn.query_row(
+                    "SELECT missing, xmp_state FROM photos WHERE id = ?1",
+                    [id],
+                    |r| Ok((r.get::<_, i64>(0)? != 0, r.get::<_, i64>(1)?)),
+                );
+                if let Ok((missing, state)) = files {
+                    p.missing = missing;
+                    p.xmp = ["none", "read", "written", "failed"]
+                        .get(state as usize)
+                        .copied()
+                        .unwrap_or("none");
+                }
+                p
+            });
         info.map(|i| self.with_org(i)).transpose()
     }
 }
