@@ -82,7 +82,10 @@ mod tests {
     #[test]
     fn token_from_header_or_cookie() {
         assert!(has_token(&headers(&[("x-nr-token", "abc")]), "abc"));
-        assert!(has_token(&headers(&[("cookie", "a=1; nr_token=abc")]), "abc"));
+        assert!(has_token(
+            &headers(&[("cookie", "a=1; nr_token=abc")]),
+            "abc"
+        ));
         assert!(!has_token(&headers(&[("cookie", "nr_token=abcd")]), "abc"));
         assert!(!has_token(&headers(&[("x-nr-token", "nope")]), "abc"));
         assert_eq!(random_token().len(), 32);

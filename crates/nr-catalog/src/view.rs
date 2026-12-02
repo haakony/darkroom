@@ -28,7 +28,21 @@ pub struct ViewSpec {
     pub filter: Filter,
     pub sort: SortKey,
     pub desc: bool,
+    pub extras: Vec<Extra>,
 }
+
+/// Optional per-photo arrays a view can carry beside ids and info.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Extra {
+    /// Width / height as displayed, times 1000.
+    Aspect,
+    /// View position of the first frame of the photo's burst.
+    Burst,
+}
+
+/// Frames this close in capture time, in the same folder, count as one burst.
+pub const BURST_GAP_SECS: i64 = 2;
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct Section {
@@ -42,6 +56,8 @@ pub struct View {
     /// Per photo: average colour in the low 24 bits, packed marks in the top 8.
     pub info: Vec<u32>,
     pub sections: Vec<Section>,
+    /// One array per requested extra, in request order.
+    pub extras: Vec<(Extra, Vec<u32>)>,
 }
 
 pub fn run(ix: &PhotoIndex, spec: &ViewSpec) -> View {
@@ -97,11 +113,42 @@ pub fn run(ix: &PhotoIndex, spec: &ViewSpec) -> View {
         .iter()
         .map(|&r| (ix.color[r as usize] & 0xff_ffff) | ((ix.marks[r as usize].0 as u32) << 24))
         .collect();
+    let extras = spec
+        .extras
+        .iter()
+        .map(|&e| {
+            let arr = match e {
+                Extra::Aspect => rows
+                    .iter()
+                    .map(|&r| (ix.aspect[r as usize] * 1000.0).round().clamp(1.0, 1e6) as u32)
+                    .collect(),
+                Extra::Burst => bursts(ix, &rows, spec.sort == SortKey::Time),
+            };
+            (e, arr)
+        })
+        .collect();
     View {
         ids,
         info,
         sections,
+        extras,
     }
+}
+
+fn bursts(ix: &PhotoIndex, rows: &[u32], by_time: bool) -> Vec<u32> {
+    let mut out = Vec::with_capacity(rows.len());
+    let mut start = 0u32;
+    for (i, &r) in rows.iter().enumerate() {
+        let joins = by_time && i > 0 && {
+            let (p, c) = (rows[i - 1] as usize, r as usize);
+            ix.folder[p] == ix.folder[c] && (ix.time[p] - ix.time[c]).abs() <= BURST_GAP_SECS
+        };
+        if !joins {
+            start = i as u32;
+        }
+        out.push(start);
+    }
+    out
 }
 
 fn flag_mask(flags: Option<&[Flag]>) -> [bool; 3] {

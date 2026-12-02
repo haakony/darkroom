@@ -67,6 +67,8 @@ pub struct PhotoIndex {
     pub folder: Vec<u32>,
     pub marks: Vec<Marks>,
     pub color: Vec<u32>,
+    /// Width over height as displayed, after EXIF orientation.
+    pub aspect: Vec<f32>,
     pub row_of: HashMap<u32, u32>,
     pub by_time: Vec<u32>,
     pub by_added: Vec<u32>,
@@ -85,11 +87,13 @@ impl PhotoIndex {
             folder: Vec::with_capacity(count),
             marks: Vec::with_capacity(count),
             color: Vec::with_capacity(count),
+            aspect: Vec::with_capacity(count),
             ..Default::default()
         };
         let mut names: Vec<String> = Vec::with_capacity(count);
         let mut stmt = conn.prepare(
-            "SELECT id, capture_time, added_time, folder_id, rating, flag, label, avg_color, file_name
+            "SELECT id, capture_time, added_time, folder_id, rating, flag, label, avg_color, file_name,
+                    aspect
              FROM photos",
         )?;
         let mut rows = stmt.query([])?;
@@ -103,6 +107,7 @@ impl PhotoIndex {
                 .push(Marks::new(r.get(4)?, Flag::from_db(r.get(5)?), r.get(6)?));
             ix.color.push(r.get(7)?);
             names.push(r.get(8)?);
+            ix.aspect.push(r.get::<_, f64>(9)? as f32);
         }
         let mut fstmt = conn.prepare("SELECT id, parent_id FROM folders")?;
         ix.folder_parent = fstmt

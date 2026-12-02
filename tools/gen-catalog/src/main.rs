@@ -51,8 +51,8 @@ fn make(dir: &Path, count: u32) -> Result<()> {
         };
     let mut ins = tx.prepare(
         "INSERT INTO photos (id, folder_id, file_name, file_size, file_mtime, format, width, height,
-             capture_time, camera, rating, flag, label, avg_color, synthetic, added_time)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 1, ?15)",
+             capture_time, camera, rating, flag, label, avg_color, synthetic, added_time, aspect)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 1, ?15, ?16)",
     )?;
     let start_2015 = 1_420_070_400i64;
     let years = 11;
@@ -76,9 +76,30 @@ fn make(dir: &Path, count: u32) -> Result<()> {
             let camera = CAMERAS[rng.random_range(0..CAMERAS.len())];
             let mut t = start_2015 + y as i64 * 365 * 86_400 + day.min(364) * 86_400 + 9 * 3600;
             let hue: f32 = rng.random_range(0.0..360.0);
+            let mut burst_left = 0;
             for _ in 0..n {
                 id += 1;
-                t += rng.random_range(1..120);
+                if burst_left > 0 {
+                    t += rng.random_range(0..2);
+                    burst_left -= 1;
+                } else {
+                    t += rng.random_range(3..120);
+                    if rng.random_range(0..10) == 0 {
+                        burst_left = rng.random_range(2..9);
+                    }
+                }
+                let aspect: f64 = match rng.random_range(0..20) {
+                    0..14 => 1.5,
+                    14..17 => 2.0 / 3.0,
+                    17 => 4.0 / 3.0,
+                    18 => 0.75,
+                    _ => rng.random_range(2.2..3.2),
+                };
+                let (w, h) = if aspect >= 1.0 {
+                    (6000, (6000.0 / aspect) as i64)
+                } else {
+                    ((6000.0 * aspect) as i64, 6000)
+                };
                 let rating = [0, 0, 0, 0, 1, 2, 3, 3, 4, 5][rng.random_range(0..10)];
                 let flag = [0, 0, 0, 0, 0, 1, -1][rng.random_range(0..7)];
                 let label = if rng.random_range(0..8) == 0 {
@@ -105,15 +126,16 @@ fn make(dir: &Path, count: u32) -> Result<()> {
                     rng.random_range(2_000_000..40_000_000i64),
                     t,
                     if raw { "raw" } else { "jpeg" },
-                    6000,
-                    4000,
+                    w,
+                    h,
                     t,
                     camera,
                     rating,
                     flag,
                     label,
                     color,
-                    t + 86_400 * 3
+                    t + 86_400 * 3,
+                    aspect
                 ])?;
             }
             left -= n;

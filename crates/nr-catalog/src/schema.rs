@@ -2,7 +2,8 @@ use anyhow::{Result, bail};
 use rusqlite::Connection;
 
 // Each entry upgrades the schema by one version; never edit a shipped entry.
-const MIGRATIONS: &[&str] = &[r#"
+const MIGRATIONS: &[&str] = &[
+    r#"
 CREATE TABLE roots (
     id    INTEGER PRIMARY KEY,
     path  TEXT NOT NULL UNIQUE
@@ -50,7 +51,12 @@ CREATE TABLE ops (
     kind    TEXT NOT NULL,
     payload TEXT NOT NULL
 );
-"#];
+"#,
+    r#"
+ALTER TABLE photos ADD COLUMN aspect REAL NOT NULL DEFAULT 1.5;
+ALTER TABLE ops ADD COLUMN undone INTEGER NOT NULL DEFAULT 0;
+"#,
+];
 
 pub fn open(path: &std::path::Path) -> Result<Connection> {
     let conn = Connection::open(path)?;

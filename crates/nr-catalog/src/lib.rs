@@ -1,10 +1,11 @@
 pub mod index;
+mod marks;
 pub mod schema;
 pub mod view;
 
 use anyhow::Result;
-use index::{Flag, Marks, PhotoIndex};
-use rusqlite::{Connection, params};
+use index::{Flag, PhotoIndex};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -60,50 +61,6 @@ impl Catalog {
 
     pub fn view(&self, spec: &view::ViewSpec) -> view::View {
         view::run(&self.index, spec)
-    }
-
-    /// Applies `change` to every photo in `ids` and logs the old values for undo.
-    pub fn set_marks(&mut self, ids: &[u32], change: &MarkChange) -> Result<usize> {
-        let tx = self.conn.transaction()?;
-        let mut before: Vec<(u32, u8)> = Vec::with_capacity(ids.len());
-        {
-            let mut stmt = tx.prepare_cached(
-                "UPDATE photos SET rating = ?2, flag = ?3, label = ?4 WHERE id = ?1",
-            )?;
-            for &id in ids {
-                let Some(&row) = self.index.row_of.get(&id) else {
-                    continue;
-                };
-                let old = self.index.marks[row as usize];
-                let new = Marks::new(
-                    change.rating.unwrap_or(old.rating()),
-                    change.flag.unwrap_or(old.flag()),
-                    change.label.unwrap_or(old.label()),
-                );
-                stmt.execute(params![id, new.rating(), new.flag().to_db(), new.label()])?;
-                before.push((id, old.0));
-            }
-            tx.execute(
-                "INSERT INTO ops (time, kind, payload) VALUES (?1, 'marks', ?2)",
-                params![
-                    now(),
-                    serde_json::to_string(&serde_json::json!({
-                        "change": change, "before": before
-                    }))?
-                ],
-            )?;
-        }
-        tx.commit()?;
-        for &(id, _) in &before {
-            let row = self.index.row_of[&id] as usize;
-            let old = self.index.marks[row];
-            self.index.marks[row] = Marks::new(
-                change.rating.unwrap_or(old.rating()),
-                change.flag.unwrap_or(old.flag()),
-                change.label.unwrap_or(old.label()),
-            );
-        }
-        Ok(before.len())
     }
 
     pub fn photo(&self, id: u32) -> Result<Option<PhotoInfo>> {

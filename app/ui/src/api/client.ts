@@ -10,10 +10,13 @@ export interface Filter {
   recursive?: boolean;
 }
 
+export type Extra = "aspect" | "burst";
+
 export interface ViewSpec {
   filter: Filter;
   sort: SortKey;
   desc: boolean;
+  extras?: Extra[];
 }
 
 export interface Section {
@@ -28,6 +31,10 @@ export interface ViewData {
   ids: Uint32Array;
   /** Average colour in the low 24 bits, packed marks (see marks.ts) in the top 8. */
   info: Uint32Array;
+  /** Width / height x 1000, when requested. */
+  aspect?: Uint32Array;
+  /** View index of the first frame of each photo's burst, when requested. */
+  burst?: Uint32Array;
 }
 
 export interface Folder {
@@ -80,12 +87,16 @@ export function parseView(buf: ArrayBuffer): ViewData {
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, headLen)));
   const n: number = head.count;
   const off = 4 + headLen;
-  return {
+  const view: ViewData = {
     count: n,
     sections: head.sections,
     ids: new Uint32Array(buf, off, n),
     info: new Uint32Array(buf, off + n * 4, n).slice(),
   };
+  (head.extras ?? []).forEach((e: Extra, i: number) => {
+    view[e] = new Uint32Array(buf, off + (2 + i) * n * 4, n);
+  });
+  return view;
 }
 
 export const fetchFolders = async (): Promise<Folder[]> =>
@@ -94,8 +105,19 @@ export const fetchFolders = async (): Promise<Folder[]> =>
 export const fetchPhoto = async (id: number): Promise<PhotoInfo> =>
   (await ok(await fetch(`/api/photos/${id}`))).json();
 
-export async function postMarks(ids: number[], change: MarkChange): Promise<void> {
-  await ok(await fetch("/api/marks", json({ ids, change })));
+/** [photo id, packed marks] pairs the core reports after a change. */
+export type Changed = [number, number][];
+
+export async function postMarks(ids: number[], change: MarkChange): Promise<Changed> {
+  return (await (await ok(await fetch("/api/marks", json({ ids, change })))).json()).changed;
 }
 
-export const thumbUrl = (id: number) => `/api/thumbs/${id}`;
+/** Undo or redo the last marks change; null when there is nothing to undo or redo. */
+export async function postHistory(which: "undo" | "redo"): Promise<Changed | null> {
+  return (await (await ok(await fetch(`/api/${which}`, { method: "POST" }))).json()).changed;
+}
+
+const v = (ver?: number) => (ver ? `?v=${ver}` : "");
+export const thumbUrl = (id: number, ver?: number) => `/api/thumbs/${id}${v(ver)}`;
+export const previewUrl = (id: number, ver?: number) => `/api/previews/${id}${v(ver)}`;
+export const fullUrl = (id: number, ver?: number) => `/api/full/${id}${v(ver)}`;

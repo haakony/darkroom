@@ -1,4 +1,6 @@
 use super::*;
+use index::Marks;
+use rusqlite::params;
 use view::{Filter, SortKey, ViewSpec};
 
 /// Folders: 1 = /a, 2 = /a/b, 3 = /c. Photos (id, folder, day, name, rating, flag, label).
@@ -176,7 +178,7 @@ fn set_marks_updates_db_and_index_and_logs() {
             },
         )
         .unwrap();
-    assert_eq!(n, 2);
+    assert_eq!(n.len(), 2);
     let p = cat.photo(4).unwrap().unwrap();
     assert_eq!((p.rating, p.flag), (4, Flag::Reject));
     assert_eq!(p.path, "/photos/c/IMG_1.jpg");
@@ -206,4 +208,75 @@ fn natural_order_and_calendar() {
     assert_eq!(view::civil_from_days(0), (1970, 1, 1));
     assert_eq!(view::civil_from_days(19_782), (2024, 2, 29));
     assert_eq!(view::civil_from_days(-1), (1969, 12, 31));
+}
+
+#[test]
+fn undo_and_redo_marks() {
+    let (_d, mut cat) = fixture();
+    let rating = |cat: &Catalog, id| cat.photo(id).unwrap().unwrap().rating;
+    cat.set_marks(
+        &[2, 3],
+        &MarkChange {
+            rating: Some(1),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    cat.set_marks(
+        &[2],
+        &MarkChange {
+            flag: Some(Flag::Reject),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let back = cat.undo().unwrap().unwrap();
+    assert_eq!(back, [(2, Marks::new(1, Flag::Pick, 1).0)]);
+    cat.undo().unwrap().unwrap();
+    assert_eq!((rating(&cat, 2), rating(&cat, 3)), (3, 5));
+    assert!(cat.undo().unwrap().is_none());
+    cat.redo().unwrap().unwrap();
+    assert_eq!((rating(&cat, 2), rating(&cat, 3)), (1, 1));
+    cat.set_marks(
+        &[1],
+        &MarkChange {
+            label: Some(4),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(
+        cat.redo().unwrap().is_none(),
+        "a new change clears the redo stack"
+    );
+    let picks = ViewSpec {
+        filter: Filter {
+            flags: Some(vec![Flag::Pick]),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    assert_eq!(ids(&cat, picks), [2]);
+}
+
+#[test]
+fn extras_carry_aspect_and_bursts() {
+    let (_d, mut cat) = fixture();
+    cat.conn
+        .execute("UPDATE photos SET aspect = 0.6667 WHERE id = 3", [])
+        .unwrap();
+    cat.reload_index().unwrap();
+    let spec = ViewSpec {
+        extras: vec![view::Extra::Aspect, view::Extra::Burst],
+        ..Default::default()
+    };
+    let v = cat.view(&spec);
+    assert_eq!(v.extras[0].1, [1500, 1500, 667, 1500, 1500]);
+    assert_eq!(v.extras[1].1, [0, 0, 2, 3, 3]);
+    let by_name = ViewSpec {
+        sort: SortKey::Name,
+        extras: vec![view::Extra::Burst],
+        ..Default::default()
+    };
+    assert_eq!(cat.view(&by_name).extras[0].1, [0, 1, 2, 3, 4]);
 }

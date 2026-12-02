@@ -53,8 +53,8 @@ async function main() {
   if (bench) console.log(`bench: core on ${origin}`);
 
   const win = new BrowserWindow({
-    width: 1600,
-    height: 1000,
+    width: Number(process.env.NR_SHOT_SIZE?.split("x")[0] ?? 1600),
+    height: Number(process.env.NR_SHOT_SIZE?.split("x")[1] ?? 1000),
     show: false,
     backgroundColor: "#1b1b1c",
     title: "Negative Room",
@@ -89,6 +89,11 @@ async function main() {
     await win.webContents.executeJavaScript(
       "new Promise(r => { const t = setInterval(() => document.querySelector('.cell img')?.complete && (clearInterval(t), setTimeout(r, 1500)), 100); })",
     );
+    // NR_SHOT_JS runs in the page before the capture, e.g. to open a view or press keys.
+    if (process.env.NR_SHOT_JS) {
+      await win.webContents.executeJavaScript(`(async () => { ${process.env.NR_SHOT_JS} })()`);
+      await new Promise((r) => setTimeout(r, 1500));
+    }
     writeFileSync(shot, (await win.webContents.capturePage()).toPNG());
     app.quit();
   } else if (bench) {

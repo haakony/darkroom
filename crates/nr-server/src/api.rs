@@ -21,7 +21,11 @@ pub fn router(state: Arc<AppState>, ui: Option<PathBuf>) -> Router {
         .route("/api/view", post(view))
         .route("/api/photos/{id}", get(photo))
         .route("/api/marks", post(marks))
-        .route("/api/thumbs/{id}", get(thumbs::thumb));
+        .route("/api/undo", post(undo))
+        .route("/api/redo", post(redo))
+        .route("/api/thumbs/{id}", get(thumbs::thumb))
+        .route("/api/previews/{id}", get(thumbs::preview))
+        .route("/api/full/{id}", get(thumbs::full));
     if let Some(dir) = ui {
         let index = dir.join("index.html");
         app = app.fallback_service(
@@ -90,17 +94,20 @@ async fn folders(State(st): St) -> Result<Json<Vec<FolderOut>>, ApiError> {
     Ok(Json(out))
 }
 
-/// Binary reply: u32 header length, JSON header padded to 4 bytes, ids[], info[] (u32 LE).
+/// Binary reply: u32 header length, JSON header padded to 4 bytes, then ids[], info[]
+/// and one array per requested extra, all u32 LE.
 async fn view(State(st): St, Json(spec): Json<ViewSpec>) -> Result<Response, ApiError> {
     let v = with_cat(&st, move |cat| Ok(cat.view(&spec))).await?;
     let mut head = serde_json::to_vec(&serde_json::json!({
-        "count": v.ids.len(), "sections": v.sections
+        "count": v.ids.len(), "sections": v.sections,
+        "extras": v.extras.iter().map(|(e, _)| *e).collect::<Vec<_>>()
     }))?;
     head.resize(head.len().div_ceil(4) * 4, b' ');
     let mut body = Vec::with_capacity(4 + head.len() + v.ids.len() * 8);
     body.extend_from_slice(&(head.len() as u32).to_le_bytes());
     body.extend_from_slice(&head);
-    for x in v.ids.iter().chain(&v.info) {
+    let extra = v.extras.iter().flat_map(|(_, a)| a.iter());
+    for x in v.ids.iter().chain(&v.info).chain(extra) {
         body.extend_from_slice(&x.to_le_bytes());
     }
     Ok(([(header::CONTENT_TYPE, "application/octet-stream")], body).into_response())
@@ -119,7 +126,18 @@ struct MarksIn {
     change: MarkChange,
 }
 
+/// Every marks reply lists `[id, packed marks]` pairs so open views can patch in place.
 async fn marks(State(st): St, Json(m): Json<MarksIn>) -> Result<Json<serde_json::Value>, ApiError> {
     let changed = with_cat(&st, move |cat| cat.set_marks(&m.ids, &m.change)).await?;
+    Ok(Json(serde_json::json!({ "changed": changed })))
+}
+
+async fn undo(State(st): St) -> Result<Json<serde_json::Value>, ApiError> {
+    let changed = with_cat(&st, |cat| cat.undo()).await?;
+    Ok(Json(serde_json::json!({ "changed": changed })))
+}
+
+async fn redo(State(st): St) -> Result<Json<serde_json::Value>, ApiError> {
+    let changed = with_cat(&st, |cat| cat.redo()).await?;
     Ok(Json(serde_json::json!({ "changed": changed })))
 }
