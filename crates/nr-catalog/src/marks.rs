@@ -1,7 +1,7 @@
 use crate::index::Marks;
 use crate::{Catalog, MarkChange, now};
 use anyhow::Result;
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -25,7 +25,9 @@ impl Catalog {
     /// Applies `change` to every photo in `ids`, logs the old values for undo,
     /// and drops anything that was waiting to be redone.
     pub fn set_marks(&mut self, ids: &[u32], change: &MarkChange) -> Result<Changed> {
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute("DELETE FROM ops WHERE undone = 1", [])?;
         let mut before = Vec::with_capacity(ids.len());
         let mut after = Vec::with_capacity(ids.len());
@@ -52,7 +54,9 @@ impl Catalog {
 
     /// Reverts the newest change that has not been undone; `None` when there is none.
     pub fn undo(&mut self) -> Result<Option<Changed>> {
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let last: Option<(i64, String)> = tx
             .query_row(
                 "SELECT id, payload FROM ops WHERE kind = 'marks' AND undone = 0
@@ -74,7 +78,9 @@ impl Catalog {
 
     /// Re-applies the oldest undone change; `None` when nothing is waiting.
     pub fn redo(&mut self) -> Result<Option<Changed>> {
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let next: Option<(i64, String)> = tx
             .query_row(
                 "SELECT id, payload FROM ops WHERE kind = 'marks' AND undone = 1
