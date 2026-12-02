@@ -10,6 +10,7 @@ axum = { version = "0.8.9", features = ["ws"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }
 image = "0.25.10"
 nr-catalog = { version = "0.1.0", path = "../nr-catalog" }
+nr-faces = { version = "0.1.0", path = "../nr-faces" }
 nr-image = { version = "0.1.0", path = "../nr-image" }
 nr-index = { version = "0.1.0", path = "../nr-index" }
 nr-lrcat = { version = "0.1.0", path = "../nr-lrcat" }

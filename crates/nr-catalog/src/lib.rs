@@ -12,6 +12,7 @@ pub mod keywords;
 pub mod luts;
 mod marks;
 pub mod org;
+pub mod people;
 pub mod places;
 pub mod presets;
 pub mod schema;
@@ -89,6 +90,8 @@ pub struct PhotoInfo {
     pub edit_ver: u32,
     /// For a virtual copy, the photo whose file it shares.
     pub master: Option<u32>,
+    /// Named people with a face on the photo.
+    pub people: Vec<people::PhotoPerson>,
 }
 
 impl Catalog {
@@ -178,6 +181,7 @@ impl Catalog {
                         place: None,
                         edit_ver: 0,
                         master: None,
+                        people: Vec::new(),
                     })
                 },
             )
@@ -208,6 +212,7 @@ impl Catalog {
             });
         let info = info.map(|mut i| -> Result<PhotoInfo> {
             i.place = self.photo_place(i.id)?;
+            i.people = self.photo_people(i.id)?;
             Ok(i)
         });
         info.transpose()?.map(|i| self.with_org(i)).transpose()
@@ -235,5 +240,7 @@ mod tests_index;
 mod tests_keywords;
 #[cfg(test)]
 mod tests_migrate;
+#[cfg(test)]
+mod tests_people;
 #[cfg(test)]
 mod tests_stacks;

@@ -28,6 +28,8 @@ pub struct Filter {
     /// Capture time range, inclusive, in the index's camera-local seconds.
     pub time_min: Option<i64>,
     pub time_max: Option<i64>,
+    /// Photos showing this person or unnamed group (virtual copies follow their master).
+    pub person: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -182,6 +184,7 @@ pub(crate) fn keeper<'a>(
         });
     let org = crate::org::mask(ix, f, depth);
     let geo = crate::geo::GeoTest::new(f);
+    let person = f.person.map(|p| ix.people.mask(ix, p));
     move |row: u32| {
         let r = row as usize;
         let m = ix.marks[r];
@@ -196,6 +199,7 @@ pub(crate) fn keeper<'a>(
             && geo.as_ref().is_none_or(|g| g.pass(&ix.geo, r))
             && f.time_min.is_none_or(|t| ix.time[r] >= t)
             && f.time_max.is_none_or(|t| ix.time[r] <= t)
+            && person.as_ref().is_none_or(|m| m[r])
     }
 }
 

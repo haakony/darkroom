@@ -253,6 +253,44 @@ INSERT INTO luts (id, name, kind, size, added) VALUES
     (3, 'Teal & Orange', 'builtin', 33, 0), (4, 'Classic Mono', 'builtin', 33, 0),
     (5, 'Faded Summer', 'builtin', 33, 0), (6, 'Bleach Bypass', 'builtin', 33, 0);
 "#,
+    // 9 (faces): people are named persons or unnamed groups; boxes are 0..1 of the unedited,
+    // upright photo; blobs are little-endian f32 (landmarks 10, embedding and sum 128).
+    // A person's sum, count and confirmed (faces the user placed) cover its faces.
+    r#"
+CREATE TABLE people (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT,
+    cover_face INTEGER,
+    sum        BLOB,
+    count      INTEGER NOT NULL DEFAULT 0,
+    confirmed  INTEGER NOT NULL DEFAULT 0,
+    created    INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX people_name ON people(name COLLATE NOCASE) WHERE name IS NOT NULL;
+CREATE TABLE faces (
+    id         INTEGER PRIMARY KEY,
+    photo_id   INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+    x          REAL NOT NULL,
+    y          REAL NOT NULL,
+    w          REAL NOT NULL,
+    h          REAL NOT NULL,
+    score      REAL NOT NULL,
+    landmarks  BLOB NOT NULL,
+    embedding  BLOB NOT NULL,
+    person_id  INTEGER REFERENCES people(id) ON DELETE SET NULL,
+    state      TEXT NOT NULL DEFAULT 'auto' CHECK (state IN ('auto', 'confirmed', 'rejected')),
+    not_person INTEGER
+);
+CREATE INDEX faces_photo ON faces(photo_id);
+CREATE INDEX faces_person ON faces(person_id, state) WHERE person_id IS NOT NULL;
+CREATE INDEX faces_banned ON faces(person_id, not_person) WHERE not_person IS NOT NULL;
+CREATE INDEX faces_loose ON faces(id) WHERE person_id IS NULL AND state = 'auto';
+CREATE TABLE faces_done (
+    photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+    stamp    TEXT NOT NULL,
+    found    INTEGER NOT NULL
+);
+"#,
 ];
 
 pub fn open(path: &std::path::Path) -> Result<Connection> {

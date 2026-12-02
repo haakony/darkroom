@@ -6,6 +6,7 @@ mod geo;
 mod live;
 mod lrcat;
 mod organise;
+mod people;
 mod settings;
 #[cfg(test)]
 mod tests;
@@ -21,6 +22,10 @@ mod tests_geo;
 mod tests_lrcat;
 #[cfg(test)]
 mod tests_organise;
+#[cfg(test)]
+mod tests_people;
+#[cfg(test)]
+mod tests_people_ops;
 mod thumbs;
 
 use anyhow::{Context, Result, bail};
@@ -39,6 +44,8 @@ pub struct AppState {
     pub indexer: Indexer,
     /// Develop engine: proxies, LUTs, edited-tier refresh.
     pub develop: Arc<develop::Develop>,
+    /// The faces pass (started by `people::start`) and where the models are.
+    pub faces: Arc<people::Faces>,
     /// Sidecar auto-write; `None` when `NR_XMP_WRITE=0`.
     pub xmp: Option<XmpQueue>,
     /// JSON event messages for `WS /api/events`.
@@ -97,8 +104,10 @@ impl AppState {
         if let Some(q) = &xmp {
             cat.lock().unwrap().photos_changed.push(q.hook());
         }
+        let faces = people::Faces::new(nr_faces::models::find());
         let opts = Options {
             threads,
+            after_pass: Some(faces.hook()),
             xmp: xmp.clone(),
             watch: std::env::var("NR_WATCH").map_or(true, |v| v.trim() != "0"),
         };
@@ -108,6 +117,7 @@ impl AppState {
             images,
             indexer,
             develop,
+            faces,
             xmp,
             events,
             renders: Semaphore::new((cores / 2).clamp(2, 16)),
@@ -179,6 +189,7 @@ async fn main() -> Result<()> {
     let state = AppState::new(&args.catalog, cat, token, port)?;
     state.rescan_all()?;
     geo::start_backfill(&state);
+    people::start(&state);
     let app = api::router(state.clone(), args.ui);
     // The Electron shell waits for this exact line on stdout.
     println!("NR_CORE_READY {}", serde_json::json!({ "port": port }));
