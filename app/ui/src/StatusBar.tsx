@@ -1,5 +1,5 @@
 import type { Album } from "./api/org";
-import { jobText, type JobEvent } from "./library/useCoreEvents";
+import { jobKey, jobText, type JobEvent } from "./library/useCoreEvents";
 
 interface Props {
   count: number | null;
@@ -29,7 +29,7 @@ export function StatusBar(p: Props) {
         </span>
       )}
       {p.jobs.map((j) => (
-        <span key={j.root} className="job">
+        <span key={jobKey(j)} className="job">
           {jobText(j, p.rootName(j.root))}
         </span>
       ))}

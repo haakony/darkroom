@@ -91,6 +91,8 @@ async function main() {
   ipcMain.handle("nr:reveal", (_e, p: string) => shell.showItemInFolder(p));
 
   if (bench) win.webContents.setFrameRate(60);
+  // Image tiers are cached forever by URL; start each run clean so edits from earlier runs show.
+  await session.defaultSession.clearCache();
   await session.defaultSession.cookies.set({ url: origin, name: "nr_token", value: token, httpOnly: true, sameSite: "strict" });
   await win.loadURL(`${origin}/${process.env.NR_SHOT_HASH ?? ""}`);
   if (shot) {

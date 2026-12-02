@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { thumbUrl, type ViewData } from "../api/client";
+import { thumbVers } from "../library/useCoreEvents";
 import { color, flag, label, LABEL_COLORS, rating } from "../library/marks";
 import { centerOffset, stripWindow } from "./geometry";
 
@@ -75,7 +76,7 @@ export function Filmstrip({ view, version, focus, range, vertical, selection, ma
         onMouseDown={(e) => e.button === 0 && onPick(i)}
       >
         <div className="lp-cell-frame" style={{ background: color(info) }}>
-          <img key={id} src={thumbUrl(id)} alt="" draggable={false} decoding="async" />
+          <img key={`${id}-${thumbVers.get(id) ?? 0}`} src={thumbUrl(id, thumbVers.get(id))} alt="" draggable={false} decoding="async" />
         </div>
         <div className="lp-badges">
           {numbered && <span className="lp-num">{k + 1}</span>}

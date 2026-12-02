@@ -40,6 +40,7 @@ export function App() {
   const [target, setTarget] = usePref<number | null>("targetAlbum", null);
   const [panels, setPanels] = useState(true);
   const [mode, setMode] = useState<Mode>("grid");
+  const showPanels = panels && mode !== "develop";
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [xmpFail, setXmpFail] = useState("");
@@ -95,7 +96,7 @@ export function App() {
       }
       lib.bump();
       const n = changed.length;
-      const what = k === "keywords" ? "keywords" : k === "album" ? "album change" : "marks";
+      const what = ({ keywords: "keywords", album: "album change", edit: "edit", gps: "location", people: "people change" } as Record<string, string>)[k as string] ?? "marks";
       setNotice(`${which === "undo" ? "Undid" : "Redid"} ${what} on ${n.toLocaleString()} photo${n === 1 ? "" : "s"}`);
     }, onError);
 
@@ -212,8 +213,8 @@ export function App() {
   const curAlbum = albumOf(filter.album);
 
   return (
-    <div className={`app${panels ? "" : " bare"}`}>
-      {panels && (
+    <div className={`app${showPanels ? "" : " bare"}`}>
+      {showPanels && (
         <LeftPanel
           spec={spec}
           setSpec={lib.setSpec}

@@ -1,5 +1,6 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { fullUrl, previewUrl, thumbUrl } from "../api/client";
+import { thumbVers } from "../library/useCoreEvents";
 import { fitRect, NO_ZOOM, pan, tierSize, zoomAt, zoomOrigin, type Zoom } from "./geometry";
 
 export const FULL_EDGE = 3000;
@@ -101,10 +102,10 @@ export const Pane = forwardRef<PaneHandle, Props>(function Pane(p, ref) {
     >
       {size.w > 0 && (
         <div className="lp-photo" style={{ ...place, background: p.color }}>
-          <img key={`t${p.id}`} src={thumbUrl(p.id)} alt="" draggable={false} />
+          <img key={`t${p.id}`} src={thumbUrl(p.id, thumbVers.get(p.id))} alt="" draggable={false} />
           <img
             key={`p${p.id}`}
-            src={previewUrl(p.id)}
+            src={previewUrl(p.id, thumbVers.get(p.id))}
             alt=""
             draggable={false}
             className={loaded.preview === p.id ? "on" : ""}
@@ -113,7 +114,7 @@ export const Pane = forwardRef<PaneHandle, Props>(function Pane(p, ref) {
           {z && (
             <img
               key={`f${p.id}`}
-              src={fullUrl(p.id)}
+              src={fullUrl(p.id, thumbVers.get(p.id))}
               alt=""
               draggable={false}
               className={loaded.full === p.id ? "on" : ""}

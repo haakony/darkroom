@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { previewUrl, thumbUrl } from "../api/client";
+import { thumbVers } from "../library/useCoreEvents";
 import { color, flag } from "../library/marks";
 import { aspectOf, commonKey, InfoOverlay, MarkBadges, useInfoMode, useViewerKeys } from "./common";
 import { sortedSelection } from "./Compare";
@@ -75,8 +76,8 @@ export function Survey(p: ViewerProps) {
                 onMouseDown={() => p.onFocus(i)}
               >
                 <div className="lp-sphoto" style={{ left: r.x, top: r.y, width: r.w, height: r.h, background: color(view.info[i]) }}>
-                  <img src={thumbUrl(view.ids[i])} alt="" draggable={false} />
-                  {big && <img className="on" src={previewUrl(view.ids[i])} alt="" draggable={false} />}
+                  <img src={thumbUrl(view.ids[i], thumbVers.get(view.ids[i]))} alt="" draggable={false} />
+                  {big && <img className="on" src={previewUrl(view.ids[i], thumbVers.get(view.ids[i]))} alt="" draggable={false} />}
                   {i === current && <InfoOverlay view={view} index={i} mode={mode} version={version} />}
                 </div>
                 <div className="lp-scaption" style={{ top: r.y + r.h + 3 }}>

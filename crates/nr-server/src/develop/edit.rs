@@ -97,10 +97,13 @@ pub async fn restore(State(st): St, Path((id, n)): Path<(u32, u32)>) -> Reply {
     .map(Json)
 }
 
+/// Open views refetch after a copy appears or goes, like any other catalog change.
 pub async fn virtual_copy(State(st): St, Path(id): Path<u32>) -> Reply {
-    with_cat(&st, move |cat| Ok(json!({"id": cat.virtual_copy(id)?})))
-        .await
-        .map(Json)
+    let out = with_cat(&st, move |cat| Ok(json!({"id": cat.virtual_copy(id)?}))).await?;
+    let _ = st
+        .events
+        .send(json!({"type": "photos", "added": 1, "changed": 0}).to_string());
+    Ok(Json(out))
 }
 
 pub async fn remove_virtual(State(st): St, Path(id): Path<u32>) -> Reply {
@@ -108,8 +111,11 @@ pub async fn remove_virtual(State(st): St, Path(id): Path<u32>) -> Reply {
         cat.remove_virtual(id)?;
         Ok(json!({"ok": true}))
     })
-    .await
-    .map(Json)
+    .await?;
+    let _ = st
+        .events
+        .send(json!({"type": "photos", "added": 0, "changed": 1}).to_string());
+    Ok(Json(json!({"ok": true})))
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq)]

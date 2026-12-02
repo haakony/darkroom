@@ -17,7 +17,7 @@ export function useCoreEvents(onPhotos: () => void, onXmp?: (failed: number, rea
   xmpCb.current = onXmp;
 
   useEffect(() => {
-    const pending = new Map<number, JobEvent>();
+    const pending = new Map<string, JobEvent>();
     let flushTimer = 0;
     let photosTimer = 0;
     let thumbs = false;
@@ -29,10 +29,10 @@ export function useCoreEvents(onPhotos: () => void, onXmp?: (failed: number, rea
       const batch = [...pending.values()];
       pending.clear();
       setJobs((old) => {
-        const byRoot = new Map(old.map((j) => [j.root, j]));
+        const byRoot = new Map(old.map((j) => [jobKey(j), j]));
         for (const j of batch) {
-          if (j.phase === "done") byRoot.delete(j.root);
-          else byRoot.set(j.root, j);
+          if (jobDone(j)) byRoot.delete(jobKey(j));
+          else byRoot.set(jobKey(j), j);
         }
         return [...byRoot.values()];
       });
@@ -41,10 +41,11 @@ export function useCoreEvents(onPhotos: () => void, onXmp?: (failed: number, rea
     const stop = connectEvents((e) => {
       if (e.type === "thumb") {
         vers.current.set(e.id, e.ver);
+        thumbVers.set(e.id, e.ver);
         thumbs = true;
         later();
       } else if (e.type === "job") {
-        pending.set(e.root, e);
+        pending.set(jobKey(e), e);
         later();
       } else if (e.type === "xmp") {
         xmpCb.current?.(e.failed, e.reason);
@@ -66,9 +67,26 @@ export function useCoreEvents(onPhotos: () => void, onXmp?: (failed: number, rea
   return { jobs, thumbVer };
 }
 
+/** Latest thumbnail version per photo seen this session; viewers add it as `?v=`. */
+export const thumbVers = new Map<number, number>();
+
 const PHASES = { scan: "scanning", metadata: "reading metadata", thumbs: "making thumbnails", done: "done" };
+
+type AnyJob = JobEvent & { kind?: string; job?: number; state?: string };
+
+/** Indexer jobs are keyed by root; apply, import and faces jobs carry a `kind` and a job id. */
+export const jobKey = (j: JobEvent) => ((j as AnyJob).kind ? `${(j as AnyJob).kind}:${(j as AnyJob).job ?? ""}` : `root:${j.root}`);
+
+const jobDone = (j: JobEvent) => {
+  const a = j as AnyJob;
+  return a.phase === "done" || a.state === "done" || a.state === "failed" || (!!a.kind && !!a.total && a.done >= a.total);
+};
+
+const KINDS: Record<string, string> = { apply: "Applying settings", import: "Importing Lightroom catalog", faces: "Finding faces" };
 
 export function jobText(j: JobEvent, rootName: string): string {
   const n = j.total ? `${j.done.toLocaleString()} / ${j.total.toLocaleString()}` : j.done.toLocaleString();
+  const kind = (j as AnyJob).kind;
+  if (kind) return `${KINDS[kind] ?? kind}${kind === "import" && j.phase ? ` (${j.phase})` : ""}: ${n}`;
   return `Indexing ${rootName}: ${PHASES[j.phase]} ${n}`;
 }
