@@ -1,0 +1,29 @@
+{
+  "name": "negative-room",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Photo library and light editor",
+  "type": "module",
+  "main": "electron/dist/main.js",
+  "scripts": {
+    "dev": "vite --config ui/vite.config.ts",
+    "build:ui": "tsc -p ui && vite build --config ui/vite.config.ts",
+    "build:electron": "tsc -p electron",
+    "start": "npm run build:ui && npm run build:electron && electron .",
+    "test": "vitest run --config ui/vite.config.ts"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.6.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

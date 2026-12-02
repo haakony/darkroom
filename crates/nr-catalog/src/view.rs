@@ -1,0 +1,183 @@
+use crate::index::{Flag, PhotoIndex};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Filter {
+    pub rating_min: Option<u8>,
+    pub rating_max: Option<u8>,
+    pub flags: Option<Vec<Flag>>,
+    pub labels: Option<Vec<u8>>,
+    pub folder: Option<u32>,
+    pub recursive: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SortKey {
+    #[default]
+    Time,
+    Added,
+    Name,
+    Rating,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ViewSpec {
+    pub filter: Filter,
+    pub sort: SortKey,
+    pub desc: bool,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct Section {
+    pub start: u32,
+    pub count: u32,
+    pub label: String,
+}
+
+pub struct View {
+    pub ids: Vec<u32>,
+    /// Per photo: average colour in the low 24 bits, packed marks in the top 8.
+    pub info: Vec<u32>,
+    pub sections: Vec<Section>,
+}
+
+pub fn run(ix: &PhotoIndex, spec: &ViewSpec) -> View {
+    let f = &spec.filter;
+    let folders = f.folder.map(|root| {
+        if f.recursive.unwrap_or(true) {
+            ix.subtree(root)
+        } else {
+            [root].into()
+        }
+    });
+    let (rmin, rmax) = (f.rating_min.unwrap_or(0), f.rating_max.unwrap_or(5));
+    let flag_ok = flag_mask(f.flags.as_deref());
+    let label_ok: u8 = match &f.labels {
+        Some(ls) => ls
+            .iter()
+            .fold(0, |m, &l| m | 1u8.checked_shl(l as u32).unwrap_or(0)),
+        None => 0xff,
+    };
+    let keep = |row: u32| {
+        let r = row as usize;
+        let m = ix.marks[r];
+        (rmin..=rmax).contains(&m.rating())
+            && flag_ok[m.flag() as usize]
+            && label_ok & (1 << m.label()) != 0
+            && folders.as_ref().is_none_or(|s| s.contains(&ix.folder[r]))
+    };
+
+    let mut rows: Vec<u32> = match spec.sort {
+        SortKey::Time => ix.by_time.iter().copied().filter(|&r| keep(r)).collect(),
+        SortKey::Added => ix.by_added.iter().copied().filter(|&r| keep(r)).collect(),
+        SortKey::Name => ix.by_name.iter().copied().filter(|&r| keep(r)).collect(),
+        SortKey::Rating => {
+            let mut buckets: [Vec<u32>; 6] = Default::default();
+            for r in ix.by_time.iter().copied().filter(|&r| keep(r)) {
+                buckets[ix.marks[r as usize].rating() as usize].push(r);
+            }
+            buckets.into_iter().flatten().collect()
+        }
+    };
+    if spec.desc {
+        rows.reverse();
+    }
+
+    let sections = match spec.sort {
+        SortKey::Time => group(&rows, |r| day_label(ix.time[r as usize])),
+        SortKey::Added => group(&rows, |r| day_label(ix.added[r as usize])),
+        SortKey::Rating => group(&rows, |r| stars(ix.marks[r as usize].rating())),
+        SortKey::Name => single(rows.len()),
+    };
+    let ids = rows.iter().map(|&r| ix.ids[r as usize]).collect();
+    let info = rows
+        .iter()
+        .map(|&r| (ix.color[r as usize] & 0xff_ffff) | ((ix.marks[r as usize].0 as u32) << 24))
+        .collect();
+    View {
+        ids,
+        info,
+        sections,
+    }
+}
+
+fn flag_mask(flags: Option<&[Flag]>) -> [bool; 3] {
+    match flags {
+        None => [true; 3],
+        Some(fs) => [Flag::None, Flag::Pick, Flag::Reject].map(|f| fs.contains(&f)),
+    }
+}
+
+fn single(n: usize) -> Vec<Section> {
+    if n == 0 {
+        return vec![];
+    }
+    vec![Section {
+        start: 0,
+        count: n as u32,
+        label: String::new(),
+    }]
+}
+
+fn group<K, F>(rows: &[u32], key: F) -> Vec<Section>
+where
+    K: PartialEq + Into<String> + Clone,
+    F: Fn(u32) -> K,
+{
+    let mut out: Vec<Section> = Vec::new();
+    let mut last: Option<K> = None;
+    for (i, &r) in rows.iter().enumerate() {
+        let k = key(r);
+        if last.as_ref() == Some(&k) {
+            out.last_mut().unwrap().count += 1;
+        } else {
+            out.push(Section {
+                start: i as u32,
+                count: 1,
+                label: k.clone().into(),
+            });
+            last = Some(k);
+        }
+    }
+    out
+}
+
+/// Capture times are camera-local wall-clock seconds stored as if UTC,
+/// so the calendar day needs no time-zone handling.
+fn day_label(t: i64) -> DayKey {
+    DayKey(t.div_euclid(86_400))
+}
+
+#[derive(Clone, PartialEq)]
+struct DayKey(i64);
+
+impl From<DayKey> for String {
+    fn from(d: DayKey) -> String {
+        let (y, m, day) = civil_from_days(d.0);
+        format!("{y:04}-{m:02}-{day:02}")
+    }
+}
+
+fn stars(n: u8) -> String {
+    if n == 0 {
+        "Unrated".into()
+    } else {
+        "★".repeat(n as usize)
+    }
+}
+
+/// Days since 1970-01-01 to (year, month, day), proleptic Gregorian.
+pub fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}

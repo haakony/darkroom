@@ -1,0 +1,43 @@
+name: build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Core tests
+        run: cargo test --workspace --locked
+      - name: Core release build
+        run: cargo build --release --locked -p nr-server
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: UI install
+        working-directory: app
+        run: npm ci
+      - name: UI tests
+        working-directory: app
+        run: npm test
+      - name: UI and shell build
+        working-directory: app
+        run: npm run build:ui && npm run build:electron
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nr-core-${{ matrix.os }}
+          path: |
+            target/release/nr-core
+            target/release/nr-core.exe
+          if-no-files-found: error

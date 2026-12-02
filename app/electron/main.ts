@@ -1,0 +1,107 @@
+import { app, BrowserWindow, dialog, ipcMain, session, shell } from "electron";
+import { spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { runScrollBench } from "./bench.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const appDir = path.resolve(here, "..", "..");
+const exe = process.platform === "win32" ? "nr-core.exe" : "nr-core";
+const shot = process.env.NR_SHOT;
+const bench = process.env.NR_BENCH === "1" || !!shot;
+let core: ChildProcess | null = null;
+
+function corePaths() {
+  if (app.isPackaged) {
+    return { bin: path.join(process.resourcesPath, exe), ui: path.join(process.resourcesPath, "ui") };
+  }
+  const bin = ["release", "debug"].map((p) => path.join(appDir, "..", "target", p, exe)).find(existsSync);
+  if (!bin) throw new Error("nr-core is not built; run `cargo build --release -p nr-server` first");
+  return { bin, ui: path.join(appDir, "ui", "dist") };
+}
+
+function startCore(catalog: string, token: string): Promise<number> {
+  const { bin, ui } = corePaths();
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, ["--catalog", catalog, "--ui", ui], {
+      env: { ...process.env, NR_TOKEN: token },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    core = child;
+    let buf = "";
+    child.stdout!.on("data", (d: Buffer) => {
+      buf += d.toString();
+      const m = /NR_CORE_READY (\{.*\})/.exec(buf);
+      if (m) resolve(JSON.parse(m[1]).port);
+    });
+    child.on("exit", (code) => {
+      core = null;
+      reject(new Error(`nr-core exited with ${code}`));
+      if (!bench) app.quit();
+    });
+  });
+}
+
+async function main() {
+  await app.whenReady();
+  const catalog = process.env.NR_CATALOG ?? path.join(app.getPath("userData"), "catalog");
+  const token = randomBytes(16).toString("hex");
+  const port = await startCore(catalog, token);
+  const origin = `http://127.0.0.1:${port}`;
+  if (bench) console.log(`bench: core on ${origin}`);
+
+  const win = new BrowserWindow({
+    width: 1600,
+    height: 1000,
+    show: false,
+    backgroundColor: "#1b1b1c",
+    title: "Negative Room",
+    webPreferences: {
+      preload: path.join(here, "preload.cjs"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      backgroundThrottling: !bench,
+      offscreen: bench,
+    },
+  });
+  win.webContents.on("will-navigate", (e, url) => {
+    if (!url.startsWith(origin)) e.preventDefault();
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) shell.openExternal(url);
+    return { action: "deny" };
+  });
+  if (!bench) win.once("ready-to-show", () => win.show());
+
+  ipcMain.handle("nr:pick-folder", async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ["openDirectory", "multiSelections"] });
+    return r.canceled ? [] : r.filePaths;
+  });
+  ipcMain.handle("nr:reveal", (_e, p: string) => shell.showItemInFolder(p));
+
+  if (bench) win.webContents.setFrameRate(60);
+  await session.defaultSession.cookies.set({ url: origin, name: "nr_token", value: token, httpOnly: true, sameSite: "strict" });
+  await win.loadURL(`${origin}/`);
+  if (shot) {
+    await win.webContents.executeJavaScript(
+      "new Promise(r => { const t = setInterval(() => document.querySelector('.cell img')?.complete && (clearInterval(t), setTimeout(r, 1500)), 100); })",
+    );
+    writeFileSync(shot, (await win.webContents.capturePage()).toPNG());
+    app.quit();
+  } else if (bench) {
+    console.log("bench: page loaded");
+    console.log(JSON.stringify(await runScrollBench(win), null, 2));
+    app.quit();
+  }
+}
+
+app.on("window-all-closed", () => app.quit());
+app.on("will-quit", () => core?.kill());
+main().catch((e) => {
+  console.error(e);
+  if (!bench) dialog.showErrorBox("Negative Room could not start", String(e?.message ?? e));
+  app.exit(1);
+});
