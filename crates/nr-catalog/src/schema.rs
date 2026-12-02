@@ -132,6 +132,17 @@ BEGIN
         place_cc = NULL WHERE id = NEW.id;
 END;
 "#,
+    // 7 (lrcat): what a Lightroom catalog import created, so importing again reuses it.
+    r#"
+CREATE TABLE lrcat_map (
+    catalog TEXT NOT NULL,
+    kind    TEXT NOT NULL,
+    lr_id   TEXT NOT NULL,
+    nr_id   INTEGER NOT NULL,
+    stamp   TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (catalog, kind, lr_id)
+) WITHOUT ROWID;
+"#,
 ];
 
 pub fn open(path: &std::path::Path) -> Result<Connection> {

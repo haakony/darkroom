@@ -3,6 +3,7 @@ mod auth;
 mod files;
 mod geo;
 mod live;
+mod lrcat;
 mod organise;
 #[cfg(test)]
 mod tests;
@@ -10,6 +11,8 @@ mod tests;
 mod tests_files;
 #[cfg(test)]
 mod tests_geo;
+#[cfg(test)]
+mod tests_lrcat;
 #[cfg(test)]
 mod tests_organise;
 mod thumbs;

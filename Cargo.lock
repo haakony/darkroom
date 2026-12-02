@@ -1562,6 +1562,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "nr-lrcat"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "nr-catalog",
+ "nr-index",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "nr-server"
 version = "0.1.0"
 dependencies = [
@@ -1571,6 +1584,7 @@ dependencies = [
  "image",
  "nr-catalog",
  "nr-index",
+ "nr-lrcat",
  "nr-xmp",
  "rand 0.10.4",
  "rusqlite",

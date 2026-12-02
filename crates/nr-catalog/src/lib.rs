@@ -1,5 +1,6 @@
 mod album_edit;
 pub mod albums;
+mod bulk;
 pub mod clusters;
 pub mod geo;
 pub mod geo_edit;

@@ -25,6 +25,9 @@ pub struct Filter {
     pub bbox: Option<[f64; 4]>,
     /// Only photos with (true) or without (false) a location.
     pub has_gps: Option<bool>,
+    /// Capture time range, inclusive, in the index's camera-local seconds.
+    pub time_min: Option<i64>,
+    pub time_max: Option<i64>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -191,6 +194,8 @@ pub(crate) fn keeper<'a>(
             && f.missing
                 .is_none_or(|m| ix.missing.contains(&ix.ids[r]) == m)
             && geo.as_ref().is_none_or(|g| g.pass(&ix.geo, r))
+            && f.time_min.is_none_or(|t| ix.time[r] >= t)
+            && f.time_max.is_none_or(|t| ix.time[r] <= t)
     }
 }
 

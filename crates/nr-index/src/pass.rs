@@ -27,6 +27,7 @@ pub(crate) fn index_pass(ctx: &Ctx, root: u32, scope: &Scope) -> Result<()> {
                 changed: gone.len() as u64,
             });
         }
+        ctx.indexed(root);
         if full {
             emit(job(root, Phase::Done, ids.len() as u64, ids.len() as u64));
         }
@@ -141,6 +142,7 @@ pub(crate) fn index_pass(ctx: &Ctx, root: u32, scope: &Scope) -> Result<()> {
         nr_catalog::geo_edit::fill_places(&ctx.cat)?;
     }
     progress.flush();
+    ctx.indexed(root);
 
     let ids = if full { w.photo_ids()? } else { touched };
     thumbs_phase(ctx, root, &ids, !full)?;
