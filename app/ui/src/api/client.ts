@@ -8,6 +8,8 @@ export interface Filter {
   labels?: number[];
   folder?: number;
   recursive?: boolean;
+  /** Case-insensitive substring of file name, folder path or camera model. */
+  text?: string;
 }
 
 export type Extra = "aspect" | "burst";
@@ -42,6 +44,14 @@ export interface Folder {
   parent: number | null;
   name: string;
   count: number;
+  /** Root the folder belongs to, when the core reports it. */
+  root?: number;
+}
+
+export interface Root {
+  id: number;
+  path: string;
+  photos: number;
 }
 
 export interface PhotoInfo {
@@ -54,6 +64,13 @@ export interface PhotoInfo {
   capture_time: number | null;
   camera: string | null;
   lens: string | null;
+  iso: number | null;
+  aperture: number | null;
+  /** Exposure time in seconds. */
+  shutter: number | null;
+  focal: number | null;
+  gps_lat: number | null;
+  gps_lon: number | null;
   rating: number;
   flag: Flag;
   label: number;
@@ -102,6 +119,61 @@ export function parseView(buf: ArrayBuffer): ViewData {
 export const fetchFolders = async (): Promise<Folder[]> =>
   (await ok(await fetch("/api/folders"))).json();
 
+/** Roots, or none when the core predates the roots endpoint. */
+export async function fetchRoots(): Promise<Root[]> {
+  const r = await fetch("/api/roots");
+  return r.ok ? r.json() : [];
+}
+
+/** Adds a folder read-only; throws the core's plain message when it refuses. */
+export async function addRoot(path: string): Promise<number> {
+  const r = await fetch("/api/roots", json({ path }));
+  if (!r.ok) throw new Error((await r.text()) || `${r.status}`);
+  return (await r.json()).id;
+}
+
+export type JobPhase = "scan" | "metadata" | "thumbs" | "done";
+export type CoreEvent =
+  | { type: "job"; root: number; phase: JobPhase; done: number; total: number }
+  | { type: "photos"; added: number; changed: number }
+  | { type: "thumb"; id: number; ver: number };
+
+/** Listens to `WS /api/events`, reconnecting with backoff; returns a function that stops it. */
+export function connectEvents(on: (e: CoreEvent) => void): () => void {
+  let ws: WebSocket | null = null;
+  let stopped = false;
+  let delay = 1000;
+  let timer = 0;
+  const retry = () => {
+    if (stopped) return;
+    timer = window.setTimeout(open, delay);
+    delay = Math.min(delay * 2, 30_000);
+  };
+  function open() {
+    try {
+      ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/events`);
+    } catch {
+      return retry();
+    }
+    ws.onopen = () => (delay = 1000);
+    ws.onmessage = (m) => {
+      try {
+        on(JSON.parse(m.data));
+      } catch {
+        /* ignore malformed messages */
+      }
+    };
+    ws.onclose = retry;
+  }
+  open();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+    if (ws) ws.onclose = null;
+    ws?.close();
+  };
+}
+
 export const fetchPhoto = async (id: number): Promise<PhotoInfo> =>
   (await ok(await fetch(`/api/photos/${id}`))).json();
 
@@ -121,3 +193,10 @@ const v = (ver?: number) => (ver ? `?v=${ver}` : "");
 export const thumbUrl = (id: number, ver?: number) => `/api/thumbs/${id}${v(ver)}`;
 export const previewUrl = (id: number, ver?: number) => `/api/previews/${id}${v(ver)}`;
 export const fullUrl = (id: number, ver?: number) => `/api/full/${id}${v(ver)}`;
+
+declare global {
+  interface Window {
+    /** Electron preload bridge; absent in a plain browser. */
+    nr?: { pickFolders(): Promise<string[]>; reveal(path: string): Promise<void> };
+  }
+}

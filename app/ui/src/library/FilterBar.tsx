@@ -1,11 +1,46 @@
+import { useEffect, useRef, useState } from "react";
 import type { Flag, SortKey, ViewSpec } from "../api/client";
+import type { LayoutKind } from "./geometry";
 import { LABEL_COLORS, LABELS } from "./marks";
 
 interface Props {
   spec: ViewSpec;
   onSpec: (s: ViewSpec) => void;
+  onText: (text: string | undefined) => void;
   cellSize: number;
   onCellSize: (n: number) => void;
+  kind: LayoutKind;
+  onKind: (k: LayoutKind) => void;
+}
+
+/** Search box feeding `Filter.text` 250 ms after the last keystroke; Escape clears it. */
+function SearchBox({ onText }: { onText: Props["onText"] }) {
+  const [value, setValue] = useState("");
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) return void (first.current = false);
+    const t = setTimeout(() => onText(value.trim() || undefined), 250);
+    return () => clearTimeout(t);
+  }, [value]);
+  return (
+    <div className="search">
+      <input
+        id="search"
+        type="search"
+        placeholder="Search photos"
+        title="Search file names, folders and camera models (Ctrl+F)"
+        value={value}
+        spellCheck={false}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            setValue("");
+            e.currentTarget.blur();
+          } else if (e.key === "Enter") e.currentTarget.blur();
+        }}
+      />
+    </div>
+  );
 }
 
 const toggle = <T,>(list: T[] | undefined, v: T): T[] | undefined => {
@@ -13,13 +48,14 @@ const toggle = <T,>(list: T[] | undefined, v: T): T[] | undefined => {
   return next.length ? next : undefined;
 };
 
-export function FilterBar({ spec, onSpec, cellSize, onCellSize }: Props) {
+export function FilterBar({ spec, onSpec, onText, cellSize, onCellSize, kind, onKind }: Props) {
   const f = spec.filter;
   const set = (patch: Partial<ViewSpec["filter"]>) => onSpec({ ...spec, filter: { ...f, ...patch } });
   const min = f.rating_min ?? 0;
 
   return (
     <div className="filterbar">
+      <SearchBox onText={onText} />
       <div className="fgroup" title="Minimum rating">
         {[1, 2, 3, 4, 5].map((n) => (
           <button key={n} className={`star${n <= min ? " on" : ""}`} onClick={() => set({ rating_min: n === min ? undefined : n })}>
@@ -29,8 +65,9 @@ export function FilterBar({ spec, onSpec, cellSize, onCellSize }: Props) {
       </div>
       <div className="fgroup" title="Flags">
         {(["pick", "none", "reject"] as Flag[]).map((fl) => (
-          <button key={fl} className={`chip${f.flags?.includes(fl) ? " on" : ""}`} onClick={() => set({ flags: toggle(f.flags, fl) })}>
-            {fl === "pick" ? "⚑ Picked" : fl === "reject" ? "✕ Rejected" : "Unflagged"}
+          <button key={fl} className={`chip${f.flags?.includes(fl) ? " on" : ""}`} title={fl === "none" ? "Unflagged" : fl === "pick" ? "Picked" : "Rejected"} onClick={() => set({ flags: toggle(f.flags, fl) })}>
+            <span className="ico">{fl === "pick" ? "⚑" : fl === "reject" ? "✕" : "○"}</span>
+            <span className="txt">{fl === "pick" ? "Picked" : fl === "reject" ? "Rejected" : "Unflagged"}</span>
           </button>
         ))}
       </div>
@@ -47,7 +84,7 @@ export function FilterBar({ spec, onSpec, cellSize, onCellSize }: Props) {
       </div>
       <div className="spacer" />
       <label className="fgroup">
-        Sort
+        <span className="txt">Sort</span>
         <select value={spec.sort} onChange={(e) => onSpec({ ...spec, sort: e.target.value as SortKey })}>
           <option value="time">Capture time</option>
           <option value="added">Added</option>
@@ -58,6 +95,14 @@ export function FilterBar({ spec, onSpec, cellSize, onCellSize }: Props) {
           {spec.desc ? "↓" : "↑"}
         </button>
       </label>
+      <div className="fgroup seg" title="Layout (J)">
+        <button className={`chip${kind === "uniform" ? " on" : ""}`} onClick={() => onKind("uniform")}>
+          ▦<span className="txt"> Grid</span>
+        </button>
+        <button className={`chip${kind === "justified" ? " on" : ""}`} onClick={() => onKind("justified")}>
+          ▤<span className="txt"> Rows</span>
+        </button>
+      </div>
       <label className="fgroup" title="Thumbnail size">
         <input type="range" min={80} max={420} value={cellSize} onChange={(e) => onCellSize(Number(e.target.value))} />
       </label>

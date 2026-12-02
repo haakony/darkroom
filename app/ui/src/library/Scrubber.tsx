@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from "react";
-import type { Layout } from "./layout";
+import type { AnyLayout } from "./geometry";
 
 interface Props {
-  layout: Layout;
+  layout: AnyLayout;
   offset: number;
   height: number;
   onScrub: (offset: number) => void;

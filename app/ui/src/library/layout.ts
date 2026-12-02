@@ -1,8 +1,11 @@
 import type { Section } from "../api/client";
 
 export interface Layout {
+  kind: "uniform";
   cols: number;
   cell: number;
+  /** Row height; cells are `cell` wide and `cellH` tall. */
+  cellH: number;
   header: number;
   sections: Section[];
   tops: Float64Array;
@@ -11,20 +14,22 @@ export interface Layout {
 
 export type Item =
   | { kind: "header"; section: number; top: number }
-  | { kind: "cell"; index: number; top: number; left: number };
+  | { kind: "cell"; index: number; top: number; left: number; width: number; height: number };
 
 const headerOf = (l: Layout, s: Section) => (s.label ? l.header : 0);
 
-/** Uniform grid with a header row per section; pure arithmetic, so any offset is O(log sections). */
-export function computeLayout(sections: Section[], width: number, target: number, header = 36): Layout {
+/** Uniform grid with a header row per section; pure arithmetic, so any offset is O(log sections).
+ * `ratio` is the picture's height / width inside `pad` pixels of padding per side. */
+export function computeLayout(sections: Section[], width: number, target: number, header = 36, ratio = 1, pad = 0): Layout {
   const cols = Math.max(1, Math.floor(width / target));
   const cell = width / cols;
+  const cellH = (cell - 2 * pad) * ratio + 2 * pad;
   const tops = new Float64Array(sections.length);
-  const l: Layout = { cols, cell, header, sections, tops, total: 0 };
+  const l: Layout = { kind: "uniform", cols, cell, cellH, header, sections, tops, total: 0 };
   let y = 0;
   sections.forEach((s, i) => {
     tops[i] = y;
-    y += headerOf(l, s) + Math.ceil(s.count / cols) * cell;
+    y += headerOf(l, s) + Math.ceil(s.count / cols) * cellH;
   });
   l.total = y;
   return l;
@@ -52,13 +57,13 @@ export function visibleItems(l: Layout, offset: number, height: number, overscan
     if (h && l.tops[s] + h > y0) out.push({ kind: "header", section: s, top: l.tops[s] });
     const body = l.tops[s] + h;
     const rows = Math.ceil(sec.count / l.cols);
-    const r0 = Math.max(0, Math.floor((y0 - body) / l.cell));
-    const r1 = Math.min(rows - 1, Math.floor((y1 - body) / l.cell));
+    const r0 = Math.max(0, Math.floor((y0 - body) / l.cellH));
+    const r1 = Math.min(rows - 1, Math.floor((y1 - body) / l.cellH));
     for (let r = r0; r <= r1; r++) {
       for (let c = 0; c < l.cols; c++) {
         const i = r * l.cols + c;
         if (i >= sec.count) break;
-        out.push({ kind: "cell", index: sec.start + i, top: body + r * l.cell, left: c * l.cell });
+        out.push({ kind: "cell", index: sec.start + i, top: body + r * l.cellH, left: c * l.cell, width: l.cell, height: l.cellH });
       }
     }
   }
@@ -66,7 +71,7 @@ export function visibleItems(l: Layout, offset: number, height: number, overscan
 }
 
 /** Section holding view position `index`. */
-export function sectionOfIndex(l: Layout, index: number): number {
+export function sectionOfIndex(l: { sections: Section[] }, index: number): number {
   let lo = 0;
   let hi = l.sections.length - 1;
   while (lo < hi) {
@@ -80,7 +85,7 @@ export function sectionOfIndex(l: Layout, index: number): number {
 export function cellTop(l: Layout, index: number): number {
   const s = sectionOfIndex(l, index);
   const sec = l.sections[s];
-  return l.tops[s] + headerOf(l, sec) + Math.floor((index - sec.start) / l.cols) * l.cell;
+  return l.tops[s] + headerOf(l, sec) + Math.floor((index - sec.start) / l.cols) * l.cellH;
 }
 
 /** View index one step from `index` in a direction, staying in the same column across sections. */

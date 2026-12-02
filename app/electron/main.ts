@@ -1,7 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain, session, shell } from "electron";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runScrollBench } from "./bench.js";
@@ -11,6 +12,9 @@ const appDir = path.resolve(here, "..", "..");
 const exe = process.platform === "win32" ? "nr-core.exe" : "nr-core";
 const shot = process.env.NR_SHOT;
 const bench = process.env.NR_BENCH === "1" || !!shot;
+// Bench and shot runs start from default preferences and leave the real profile untouched.
+const scratchSession = bench ? mkdtempSync(path.join(os.tmpdir(), "nr-session-")) : null;
+if (scratchSession) app.setPath("sessionData", scratchSession);
 let core: ChildProcess | null = null;
 
 function corePaths() {
@@ -104,7 +108,10 @@ async function main() {
 }
 
 app.on("window-all-closed", () => app.quit());
-app.on("will-quit", () => core?.kill());
+app.on("will-quit", () => {
+  core?.kill();
+  if (scratchSession) rmSync(scratchSession, { recursive: true, force: true });
+});
 main().catch((e) => {
   console.error(e);
   if (!bench) dialog.showErrorBox("Negative Room could not start", String(e?.message ?? e));
