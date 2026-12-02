@@ -56,6 +56,43 @@ CREATE TABLE ops (
 ALTER TABLE photos ADD COLUMN aspect REAL NOT NULL DEFAULT 1.5;
 ALTER TABLE ops ADD COLUMN undone INTEGER NOT NULL DEFAULT 0;
 "#,
+    r#"
+CREATE TABLE keywords (
+    id        INTEGER PRIMARY KEY,
+    parent_id INTEGER REFERENCES keywords(id),
+    name      TEXT NOT NULL
+);
+CREATE UNIQUE INDEX keywords_name ON keywords(COALESCE(parent_id, 0), name);
+CREATE TABLE photo_keywords (
+    photo_id   INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+    keyword_id INTEGER NOT NULL REFERENCES keywords(id) ON DELETE CASCADE,
+    PRIMARY KEY (photo_id, keyword_id)
+) WITHOUT ROWID;
+CREATE INDEX photo_keywords_kw ON photo_keywords(keyword_id);
+CREATE TABLE albums (
+    id        INTEGER PRIMARY KEY,
+    parent_id INTEGER REFERENCES albums(id),
+    name      TEXT NOT NULL,
+    kind      TEXT NOT NULL CHECK (kind IN ('set', 'manual', 'smart')),
+    spec      TEXT,
+    created   INTEGER NOT NULL
+);
+CREATE TABLE album_photos (
+    album_id INTEGER NOT NULL REFERENCES albums(id) ON DELETE CASCADE,
+    photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+    position REAL NOT NULL,
+    PRIMARY KEY (album_id, photo_id)
+) WITHOUT ROWID;
+CREATE INDEX album_photos_photo ON album_photos(photo_id);
+CREATE TABLE stacks (
+    id        INTEGER PRIMARY KEY,
+    top_photo INTEGER NOT NULL REFERENCES photos(id),
+    kind      TEXT NOT NULL DEFAULT 'manual'
+);
+ALTER TABLE photos ADD COLUMN stack_id INTEGER REFERENCES stacks(id);
+ALTER TABLE photos ADD COLUMN missing INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE photos ADD COLUMN xmp_mtime INTEGER;
+"#,
 ];
 
 pub fn open(path: &std::path::Path) -> Result<Connection> {
