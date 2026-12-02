@@ -1,4 +1,4 @@
-use crate::{AppState, auth, thumbs};
+use crate::{AppState, auth, live, thumbs};
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -18,6 +18,8 @@ pub fn router(state: Arc<AppState>, ui: Option<PathBuf>) -> Router {
         .route("/auth", get(auth::login))
         .route("/api/health", get(|| async { "ok" }))
         .route("/api/folders", get(folders))
+        .route("/api/roots", get(live::list_roots).post(live::add_root))
+        .route("/api/events", get(live::events))
         .route("/api/view", post(view))
         .route("/api/photos/{id}", get(photo))
         .route("/api/marks", post(marks))
@@ -65,6 +67,7 @@ pub async fn with_cat<T: Send + 'static>(
 struct FolderOut {
     id: u32,
     parent: Option<u32>,
+    root: u32,
     name: String,
     count: u32,
 }
@@ -75,16 +78,26 @@ async fn folders(State(st): St) -> Result<Json<Vec<FolderOut>>, ApiError> {
         for &f in &cat.index.folder {
             *counts.entry(f).or_default() += 1;
         }
-        let mut stmt = cat
-            .conn
-            .prepare("SELECT id, parent_id, rel_path FROM folders")?;
+        let mut stmt = cat.conn.prepare(
+            "SELECT f.id, f.parent_id, f.rel_path, r.path, r.id
+             FROM folders f JOIN roots r ON r.id = f.root_id",
+        )?;
         let rows = stmt.query_map([], |r| {
             let id: u32 = r.get(0)?;
             let rel: String = r.get(2)?;
+            // A root's own folder has an empty relative path; show the folder's name.
+            let root: String = r.get(3)?;
+            let shown = if rel.is_empty() { &root } else { &rel };
             Ok(FolderOut {
                 id,
                 parent: r.get(1)?,
-                name: rel.rsplit('/').next().unwrap_or(&rel).to_owned(),
+                root: r.get(4)?,
+                name: shown
+                    .trim_end_matches(['/', '\\'])
+                    .rsplit(['/', '\\'])
+                    .next()
+                    .unwrap_or(shown)
+                    .to_owned(),
                 count: counts.get(&id).copied().unwrap_or(0),
             })
         })?;

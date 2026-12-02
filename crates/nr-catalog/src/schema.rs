@@ -60,6 +60,8 @@ ALTER TABLE ops ADD COLUMN undone INTEGER NOT NULL DEFAULT 0;
 
 pub fn open(path: &std::path::Path) -> Result<Connection> {
     let conn = Connection::open(path)?;
+    // The indexer writes through its own connection; wait for its short batches.
+    conn.busy_timeout(std::time::Duration::from_secs(10))?;
     conn.execute_batch(
         "PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;

@@ -4,7 +4,7 @@ use rusqlite::params;
 use view::{Filter, SortKey, ViewSpec};
 
 /// Folders: 1 = /a, 2 = /a/b, 3 = /c. Photos (id, folder, day, name, rating, flag, label).
-fn fixture() -> (tempfile::TempDir, Catalog) {
+pub(crate) fn fixture() -> (tempfile::TempDir, Catalog) {
     let dir = tempfile::tempdir().unwrap();
     let cat = Catalog::open(dir.path()).unwrap();
     cat.conn
@@ -44,7 +44,7 @@ fn fixture() -> (tempfile::TempDir, Catalog) {
     (dir, cat)
 }
 
-fn ids(cat: &Catalog, spec: ViewSpec) -> Vec<u32> {
+pub(crate) fn ids(cat: &Catalog, spec: ViewSpec) -> Vec<u32> {
     cat.view(&spec).ids
 }
 

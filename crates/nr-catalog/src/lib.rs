@@ -1,6 +1,7 @@
 pub mod index;
 mod marks;
 pub mod schema;
+pub mod text;
 pub mod view;
 
 use anyhow::Result;
@@ -35,6 +36,15 @@ pub struct PhotoInfo {
     pub capture_time: Option<i64>,
     pub camera: Option<String>,
     pub lens: Option<String>,
+    pub iso: Option<u32>,
+    /// F-number, e.g. 2.8.
+    pub aperture: Option<f64>,
+    /// Exposure time in seconds.
+    pub shutter: Option<f64>,
+    /// Focal length in millimetres.
+    pub focal: Option<f64>,
+    pub gps_lat: Option<f64>,
+    pub gps_lon: Option<f64>,
     pub rating: u8,
     pub flag: Flag,
     pub label: u8,
@@ -70,7 +80,8 @@ impl Catalog {
             .query_row(
                 "SELECT p.id, r.path, f.rel_path, p.file_name, p.format, p.width, p.height,
                         p.capture_time, p.camera, p.lens, p.rating, p.flag, p.label,
-                        p.thumb_ver, p.synthetic
+                        p.thumb_ver, p.synthetic, p.iso, p.aperture, p.shutter, p.focal,
+                        p.gps_lat, p.gps_lon
                  FROM photos p JOIN folders f ON f.id = p.folder_id JOIN roots r ON r.id = f.root_id
                  WHERE p.id = ?1",
                 [id],
@@ -92,6 +103,12 @@ impl Catalog {
                         capture_time: r.get(7)?,
                         camera: r.get(8)?,
                         lens: r.get(9)?,
+                        iso: r.get(15)?,
+                        aperture: r.get(16)?,
+                        shutter: r.get(17)?,
+                        focal: r.get(18)?,
+                        gps_lat: r.get(19)?,
+                        gps_lon: r.get(20)?,
                         rating: r.get(10)?,
                         flag: Flag::from_db(r.get(11)?),
                         label: r.get(12)?,
@@ -113,3 +130,5 @@ pub fn now() -> i64 {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_index;

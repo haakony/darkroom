@@ -215,6 +215,20 @@ fn bench(dir: &Path) -> Result<()> {
             }),
         ),
     ];
+    let text = |t: &str| {
+        f(view::Filter {
+            text: Some(t.into()),
+            ..Default::default()
+        })
+    };
+    let mut cases = cases;
+    cases.extend([
+        ("text name dsc_0001", text("dsc_0001")),
+        ("text common img", text("img")),
+        ("text camera nikon", text("NIKON")),
+        ("text folder event 7", text("event 7")),
+        ("text no match", text("zzzz")),
+    ]);
     for (name, spec) in &cases {
         let mut times = Vec::new();
         let mut v = None;
@@ -242,7 +256,34 @@ fn bench(dir: &Path) -> Result<()> {
         },
     )?;
     println!("rate 1000 photos:    {:>8.1} ms", ms(t));
+    bench_append(&mut cat);
     Ok(())
+}
+
+/// Times adding one indexer batch to the loaded index, and a full reload for comparison.
+fn bench_append(cat: &mut Catalog) {
+    use nr_catalog::index::{Marks, NewRow, PhotoIndex};
+    let mut rng = StdRng::seed_from_u64(9);
+    let base = cat.index.ids.iter().copied().max().unwrap_or(0) + 1;
+    let rows = (0..256)
+        .map(|i| NewRow {
+            id: base + i,
+            time: Some(rng.random_range(1_420_070_400..1_770_000_000)),
+            added: 1_770_000_000,
+            folder: 1,
+            marks: Marks::default(),
+            color: 0x808080,
+            aspect: 1.5,
+            name: format!("NEW_{:05}.JPG", rng.random_range(0..100_000)),
+            camera: Some("Sony A7 IV".into()),
+        })
+        .collect();
+    let t = Instant::now();
+    cat.index.append(rows);
+    println!("append 256 photos:   {:>8.1} ms", ms(t));
+    let t = Instant::now();
+    let fresh = PhotoIndex::load(&cat.conn).map(|ix| ix.ids.len());
+    println!("full index reload:   {:>8.1} ms ({fresh:?} photos)", ms(t));
 }
 
 fn ms(t: Instant) -> f64 {

@@ -10,6 +10,8 @@ pub struct Filter {
     pub labels: Option<Vec<u8>>,
     pub folder: Option<u32>,
     pub recursive: Option<bool>,
+    /// Case-insensitive substring of the file name, folder path or camera.
+    pub text: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -77,10 +79,17 @@ pub fn run(ix: &PhotoIndex, spec: &ViewSpec) -> View {
             .fold(0, |m, &l| m | 1u8.checked_shl(l as u32).unwrap_or(0)),
         None => 0xff,
     };
+    let text_hit = f
+        .text
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(|t| ix.text.matches(t, &ix.folder));
     let keep = |row: u32| {
         let r = row as usize;
         let m = ix.marks[r];
-        (rmin..=rmax).contains(&m.rating())
+        text_hit.as_ref().is_none_or(|h| h[r])
+            && (rmin..=rmax).contains(&m.rating())
             && flag_ok[m.flag() as usize]
             && label_ok & (1 << m.label()) != 0
             && folders.as_ref().is_none_or(|s| s.contains(&ix.folder[r]))
