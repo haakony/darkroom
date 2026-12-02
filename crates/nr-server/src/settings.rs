@@ -146,7 +146,8 @@ mod tests {
     async fn settings_persist_and_switch_the_queue() {
         let dir = tempfile::tempdir().unwrap();
         let cat_dir = dir.path().join("cat");
-        let st = AppState::new(&cat_dir, Catalog::open(&cat_dir).unwrap(), "t".into(), 1).unwrap();
+        let cat = Catalog::open(&cat_dir).unwrap();
+        let st = AppState::with_sidecars(&cat_dir, cat, "t".into(), 1, true).unwrap();
         let app = api::router(st.clone(), None);
         let s = send(&app, "GET", None).await;
         assert_eq!(s["xmp_write"], true);
@@ -158,15 +159,11 @@ mod tests {
             s["quick_keywords"],
             serde_json::json!([3, 1, 2, 4, 5, 6, 7, 8, 9])
         );
-        if let Some(q) = &st.xmp {
-            assert!(!q.is_on());
-        }
+        assert!(!st.xmp.as_ref().unwrap().is_on());
         // A fresh router (as on the next start) reads the saved value back and applies it.
         let saved = read(&st.cat.lock().unwrap()).unwrap();
         assert!(!saved.xmp_write);
         send(&app, "PUT", Some(serde_json::json!({"xmp_write": true}))).await;
-        if let Some(q) = &st.xmp {
-            assert!(q.is_on());
-        }
+        assert!(st.xmp.as_ref().unwrap().is_on());
     }
 }

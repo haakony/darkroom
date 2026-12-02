@@ -50,8 +50,19 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// Opens the image tiers and the indexer for an opened catalog.
+    /// Opens the image tiers and the indexer; `NR_XMP_WRITE` decides sidecar auto-write.
     pub fn new(dir: &Path, cat: Catalog, token: String, port: u16) -> Result<Arc<AppState>> {
+        Self::with_sidecars(dir, cat, token, port, nr_index::xmpq::enabled())
+    }
+
+    /// As `new`, with sidecar auto-write chosen by the caller instead of the environment.
+    pub fn with_sidecars(
+        dir: &Path,
+        cat: Catalog,
+        token: String,
+        port: u16,
+        sidecars: bool,
+    ) -> Result<Arc<AppState>> {
         let cat = Arc::new(Mutex::new(cat));
         let (events, _) = broadcast::channel(4096);
         let tx = events.clone();
@@ -74,7 +85,7 @@ impl AppState {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or((cores / 2).clamp(1, 12));
-        let xmp = match nr_index::xmpq::enabled() {
+        let xmp = match sidecars {
             true => Some(XmpQueue::start(
                 dir,
                 cat.clone(),

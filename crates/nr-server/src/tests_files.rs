@@ -73,7 +73,9 @@ async fn sidecars_missing_relink_and_forget() {
         .save(photos.join("b.jpg"))
         .unwrap();
     let cat_dir = dir.path().join("cat");
-    let st = AppState::new(&cat_dir, Catalog::open(&cat_dir).unwrap(), TOKEN.into(), 1).unwrap();
+    // Sidecar writing is on here whatever `NR_XMP_WRITE` says.
+    let cat = Catalog::open(&cat_dir).unwrap();
+    let st = AppState::with_sidecars(&cat_dir, cat, TOKEN.into(), 1, true).unwrap();
     let app = api::router(st.clone(), None);
     let (_, added) = call(&app, "POST", "/api/roots", Some(json!({"path": photos}))).await;
     let root = added["id"].as_u64().unwrap();
@@ -112,9 +114,14 @@ async fn sidecars_missing_relink_and_forget() {
         (json!(false), json!("b renamed.jpg"))
     );
 
-    // Forget: only missing photos go.
+    // Forget: only missing photos go, with their virtual copies, which go missing too.
+    let uri = format!("/api/photos/{b}/virtual");
+    let copy = call(&app, "POST", &uri, None).await.1["id"]
+        .as_u64()
+        .unwrap();
     std::fs::remove_file(photos.join("sub/b renamed.jpg")).unwrap();
     assert!(until(|| async { photo(&app, b).await["missing"] == true }).await);
+    assert_eq!(photo(&app, copy).await["missing"], true);
     let (_, out) = call(
         &app,
         "POST",
@@ -122,11 +129,11 @@ async fn sidecars_missing_relink_and_forget() {
         Some(json!({"ids": [a, b]})),
     )
     .await;
-    assert_eq!(out, json!({"removed": [b]}));
-    assert_eq!(
-        call(&app, "GET", &format!("/api/photos/{b}"), None).await.0,
-        StatusCode::NOT_FOUND
-    );
+    assert_eq!(out, json!({"removed": [b, copy]}));
+    for id in [b, copy] {
+        let uri = format!("/api/photos/{id}");
+        assert_eq!(call(&app, "GET", &uri, None).await.0, StatusCode::NOT_FOUND);
+    }
 
     // The whole folder moves; relinking the root brings its photos back.
     let moved = dir.path().join("Shoot moved");
