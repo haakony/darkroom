@@ -35,8 +35,9 @@ export function burstAt(starts: Uint32Array, count: number, i: number): BurstRan
 export function burstHeader(r: BurstRange, seconds: number | null): string {
   const frames = r.end - r.start;
   const head = `Burst ${(r.k + 1).toLocaleString("en")} of ${r.n.toLocaleString("en")}`;
+  if (frames === 1) return `${head} · single photo`;
   const span = seconds === null ? "" : ` in ${Math.round(seconds)} s`;
-  return `${head} · ${frames} frame${frames === 1 ? "" : "s"}${span}`;
+  return `${head} · ${frames} frames${span}`;
 }
 
 /** The burst's reference frame: its first picked frame, else its first frame. */

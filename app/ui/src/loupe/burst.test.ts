@@ -34,7 +34,7 @@ describe("burst grouping", () => {
     const r = burstAt(starts, count, 6);
     expect(burstHeader(r, 12)).toBe("Burst 3 of 5 · 7 frames in 12 s");
     expect(burstHeader(r, null)).toBe("Burst 3 of 5 · 7 frames");
-    expect(burstHeader(burstAt(starts, count, 11), 0)).toBe("Burst 4 of 5 · 1 frame in 0 s");
+    expect(burstHeader(burstAt(starts, count, 11), 0)).toBe("Burst 4 of 5 · single photo");
   });
 
   it("groups thousands into the header with separators", () => {

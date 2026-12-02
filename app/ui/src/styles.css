@@ -94,6 +94,7 @@ input[type="range"] { width: 120px; accent-color: var(--accent); }
   position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; gap: 6px;
   align-items: center; pointer-events: none; text-shadow: 0 1px 2px #000;
 }
+.badges .stars, .badges .flag { background: #000a; border-radius: 3px; padding: 0 4px; line-height: 16px; }
 .stars { color: var(--star); font-size: 11px; letter-spacing: 1px; }
 .flag { font-size: 12px; }
 .flag.pick { color: var(--pick); }

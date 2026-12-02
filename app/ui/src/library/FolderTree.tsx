@@ -45,7 +45,9 @@ function buildGroups(folders: Folder[], roots: Root[]): Group[] {
     const key = n.f.root ?? single?.id ?? null;
     let g = groups.get(key);
     if (!g) groups.set(key, (g = { root: null, self: null, nodes: [] }));
-    if (!n.f.name && !g.self) {
+    // The root's own folder is top-level and named like the root (older cores sent it unnamed).
+    const isSelf = !n.f.name || (g.root !== null && n.f.name === baseName(g.root.path));
+    if (isSelf && !g.self) {
       g.self = n;
       g.nodes.push(...n.kids);
     } else g.nodes.push(n);
