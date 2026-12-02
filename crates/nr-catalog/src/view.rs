@@ -12,13 +12,21 @@ pub struct Filter {
     pub recursive: Option<bool>,
     /// Case-insensitive substring of the file name, folder path, camera or a keyword.
     pub text: Option<String>,
+    /// Case-insensitive substring of the camera model.
+    pub camera: Option<String>,
     /// Keyword ids; each matches photos tagged with it or with a keyword below it.
     pub keywords: Option<Vec<u32>>,
     pub keywords_mode: KeywordsMode,
+    /// Keyword ids none of which (nor a keyword below them) the photo may carry.
+    pub keywords_not: Option<Vec<u32>>,
     /// A manual album's photos, a smart album's matches, or everything in a set.
     pub album: Option<u32>,
     /// Only unstacked photos and stack tops.
     pub collapse_stacks: bool,
+    /// Only the members of this stack, top first; `collapse_stacks` is ignored.
+    pub stack: Option<u32>,
+    /// Photos passing at least one of these filters (none when empty); nests to depth 8.
+    pub any: Option<Vec<Filter>>,
     /// Only photos whose file is missing (true) or present (false).
     pub missing: Option<bool>,
     /// Only located photos inside west, south, east, north; west > east crosses 180°.
@@ -69,6 +77,8 @@ pub enum Extra {
     Burst,
     /// Photos in the photo's stack, 0 when unstacked.
     Stack,
+    /// 1 when the photo's file is missing, else 0.
+    Missing,
 }
 
 /// Frames this close in capture time, in the same folder, count as one burst.
@@ -113,6 +123,7 @@ pub fn run(ix: &PhotoIndex, spec: &ViewSpec) -> View {
     if spec.desc {
         rows.reverse();
     }
+    crate::view_more::top_first(ix, f, &mut rows);
 
     let sections = match spec.sort {
         SortKey::Time => group(&rows, |r| day_label(ix.time[r as usize])),
@@ -136,6 +147,10 @@ pub fn run(ix: &PhotoIndex, spec: &ViewSpec) -> View {
                     .collect(),
                 Extra::Burst => bursts(ix, &rows, spec.sort == SortKey::Time),
                 Extra::Stack => rows.iter().map(|&r| ix.stacks.size(r)).collect(),
+                Extra::Missing => rows
+                    .iter()
+                    .map(|&r| ix.missing.contains(&ix.ids[r as usize]) as u32)
+                    .collect(),
             };
             (e, arr)
         })
@@ -181,6 +196,7 @@ pub(crate) fn keeper<'a>(
             hit
         });
     let org = crate::org::mask(ix, f, depth);
+    let more = crate::view_more::mask(ix, f, depth);
     let geo = crate::geo::GeoTest::new(f);
     move |row: u32| {
         let r = row as usize;
@@ -191,6 +207,7 @@ pub(crate) fn keeper<'a>(
             && label_ok & (1 << m.label()) != 0
             && folders.as_ref().is_none_or(|s| s.contains(&ix.folder[r]))
             && org.as_ref().is_none_or(|o| o[r])
+            && more.as_ref().is_none_or(|o| o[r])
             && f.missing
                 .is_none_or(|m| ix.missing.contains(&ix.ids[r]) == m)
             && geo.as_ref().is_none_or(|g| g.pass(&ix.geo, r))

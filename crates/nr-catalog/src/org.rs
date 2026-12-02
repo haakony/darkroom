@@ -142,7 +142,7 @@ pub(crate) fn mask(ix: &PhotoIndex, f: &Filter, depth: u8) -> Option<Vec<bool>> 
     if let Some(a) = f.album {
         and(ix.albums.mask(ix, a, depth));
     }
-    if f.collapse_stacks {
+    if f.collapse_stacks && f.stack.is_none() {
         and(ix.stacks.collapsed(n));
     }
     out
