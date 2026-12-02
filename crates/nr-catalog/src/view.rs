@@ -10,8 +10,23 @@ pub struct Filter {
     pub labels: Option<Vec<u8>>,
     pub folder: Option<u32>,
     pub recursive: Option<bool>,
-    /// Case-insensitive substring of the file name, folder path or camera.
+    /// Case-insensitive substring of the file name, folder path, camera or a keyword.
     pub text: Option<String>,
+    /// Keyword ids; each matches photos tagged with it or with a keyword below it.
+    pub keywords: Option<Vec<u32>>,
+    pub keywords_mode: KeywordsMode,
+    /// A manual album's photos, a smart album's matches, or everything in a set.
+    pub album: Option<u32>,
+    /// Only unstacked photos and stack tops.
+    pub collapse_stacks: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum KeywordsMode {
+    #[default]
+    Any,
+    All,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -22,6 +37,8 @@ pub enum SortKey {
     Added,
     Name,
     Rating,
+    /// A manual album's own order; by time otherwise.
+    Album,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -41,6 +58,8 @@ pub enum Extra {
     Aspect,
     /// View position of the first frame of the photo's burst.
     Burst,
+    /// Photos in the photo's stack, 0 when unstacked.
+    Stack,
 }
 
 /// Frames this close in capture time, in the same folder, count as one burst.
@@ -64,6 +83,64 @@ pub struct View {
 
 pub fn run(ix: &PhotoIndex, spec: &ViewSpec) -> View {
     let f = &spec.filter;
+    let keep = keeper(ix, f, 0);
+
+    let mut rows: Vec<u32> = match spec.sort {
+        SortKey::Time => ix.by_time.iter().copied().filter(|&r| keep(r)).collect(),
+        SortKey::Added => ix.by_added.iter().copied().filter(|&r| keep(r)).collect(),
+        SortKey::Name => ix.by_name.iter().copied().filter(|&r| keep(r)).collect(),
+        SortKey::Album => match f.album.filter(|a| ix.albums.members.contains_key(a)) {
+            Some(a) => ix.albums.rows(a).filter(|&r| keep(r)).collect(),
+            None => ix.by_time.iter().copied().filter(|&r| keep(r)).collect(),
+        },
+        SortKey::Rating => {
+            let mut buckets: [Vec<u32>; 6] = Default::default();
+            for r in ix.by_time.iter().copied().filter(|&r| keep(r)) {
+                buckets[ix.marks[r as usize].rating() as usize].push(r);
+            }
+            buckets.into_iter().flatten().collect()
+        }
+    };
+    if spec.desc {
+        rows.reverse();
+    }
+
+    let sections = match spec.sort {
+        SortKey::Time => group(&rows, |r| day_label(ix.time[r as usize])),
+        SortKey::Added => group(&rows, |r| day_label(ix.added[r as usize])),
+        SortKey::Rating => group(&rows, |r| stars(ix.marks[r as usize].rating())),
+        SortKey::Name | SortKey::Album => single(rows.len()),
+    };
+    let ids = rows.iter().map(|&r| ix.ids[r as usize]).collect();
+    let info = rows
+        .iter()
+        .map(|&r| (ix.color[r as usize] & 0xff_ffff) | ((ix.marks[r as usize].0 as u32) << 24))
+        .collect();
+    let extras = spec
+        .extras
+        .iter()
+        .map(|&e| {
+            let arr = match e {
+                Extra::Aspect => rows
+                    .iter()
+                    .map(|&r| (ix.aspect[r as usize] * 1000.0).round().clamp(1.0, 1e6) as u32)
+                    .collect(),
+                Extra::Burst => bursts(ix, &rows, spec.sort == SortKey::Time),
+                Extra::Stack => rows.iter().map(|&r| ix.stacks.size(r)).collect(),
+            };
+            (e, arr)
+        })
+        .collect();
+    View {
+        ids,
+        info,
+        sections,
+        extras,
+    }
+}
+
+/// Whether a row passes `f`; `depth` counts smart albums nested inside each other.
+fn keeper<'a>(ix: &'a PhotoIndex, f: &'a Filter, depth: u8) -> impl Fn(u32) -> bool + 'a {
     let folders = f.folder.map(|root| {
         if f.recursive.unwrap_or(true) {
             ix.subtree(root)
@@ -84,8 +161,13 @@ pub fn run(ix: &PhotoIndex, spec: &ViewSpec) -> View {
         .as_deref()
         .map(str::trim)
         .filter(|t| !t.is_empty())
-        .map(|t| ix.text.matches(t, &ix.folder));
-    let keep = |row: u32| {
+        .map(|t| {
+            let mut hit = ix.text.matches(t, &ix.folder);
+            ix.keywords.text_hits(t, &mut hit);
+            hit
+        });
+    let org = crate::org::mask(ix, f, depth);
+    move |row: u32| {
         let r = row as usize;
         let m = ix.marks[r];
         text_hit.as_ref().is_none_or(|h| h[r])
@@ -93,55 +175,14 @@ pub fn run(ix: &PhotoIndex, spec: &ViewSpec) -> View {
             && flag_ok[m.flag() as usize]
             && label_ok & (1 << m.label()) != 0
             && folders.as_ref().is_none_or(|s| s.contains(&ix.folder[r]))
-    };
-
-    let mut rows: Vec<u32> = match spec.sort {
-        SortKey::Time => ix.by_time.iter().copied().filter(|&r| keep(r)).collect(),
-        SortKey::Added => ix.by_added.iter().copied().filter(|&r| keep(r)).collect(),
-        SortKey::Name => ix.by_name.iter().copied().filter(|&r| keep(r)).collect(),
-        SortKey::Rating => {
-            let mut buckets: [Vec<u32>; 6] = Default::default();
-            for r in ix.by_time.iter().copied().filter(|&r| keep(r)) {
-                buckets[ix.marks[r as usize].rating() as usize].push(r);
-            }
-            buckets.into_iter().flatten().collect()
-        }
-    };
-    if spec.desc {
-        rows.reverse();
+            && org.as_ref().is_none_or(|o| o[r])
     }
+}
 
-    let sections = match spec.sort {
-        SortKey::Time => group(&rows, |r| day_label(ix.time[r as usize])),
-        SortKey::Added => group(&rows, |r| day_label(ix.added[r as usize])),
-        SortKey::Rating => group(&rows, |r| stars(ix.marks[r as usize].rating())),
-        SortKey::Name => single(rows.len()),
-    };
-    let ids = rows.iter().map(|&r| ix.ids[r as usize]).collect();
-    let info = rows
-        .iter()
-        .map(|&r| (ix.color[r as usize] & 0xff_ffff) | ((ix.marks[r as usize].0 as u32) << 24))
-        .collect();
-    let extras = spec
-        .extras
-        .iter()
-        .map(|&e| {
-            let arr = match e {
-                Extra::Aspect => rows
-                    .iter()
-                    .map(|&r| (ix.aspect[r as usize] * 1000.0).round().clamp(1.0, 1e6) as u32)
-                    .collect(),
-                Extra::Burst => bursts(ix, &rows, spec.sort == SortKey::Time),
-            };
-            (e, arr)
-        })
-        .collect();
-    View {
-        ids,
-        info,
-        sections,
-        extras,
-    }
+/// One flag per row: whether it passes `f`.
+pub fn matching(ix: &PhotoIndex, f: &Filter, depth: u8) -> Vec<bool> {
+    let keep = keeper(ix, f, depth);
+    (0..ix.ids.len() as u32).map(keep).collect()
 }
 
 fn bursts(ix: &PhotoIndex, rows: &[u32], by_time: bool) -> Vec<u32> {

@@ -1,8 +1,11 @@
 mod api;
 mod auth;
 mod live;
+mod organise;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_organise;
 mod thumbs;
 
 use anyhow::{Context, Result, bail};

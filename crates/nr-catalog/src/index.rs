@@ -77,6 +77,9 @@ pub struct PhotoIndex {
     pub by_name: Vec<u32>,
     pub folder_parent: HashMap<u32, Option<u32>>,
     pub text: TextIndex,
+    pub keywords: crate::keywords::KeywordIndex,
+    pub albums: crate::albums::AlbumIndex,
+    pub stacks: crate::stacks::StackIndex,
 }
 
 /// A photo to add to a loaded index without reloading it.
@@ -144,6 +147,7 @@ impl PhotoIndex {
             .map(|(i, &id)| (id, i as u32))
             .collect();
         ix.build_orders();
+        crate::org::load(&mut ix, conn)?;
         Ok(ix)
     }
 
@@ -202,13 +206,15 @@ impl PhotoIndex {
         self.text.set_folder(id, &folder_text(root_path, rel));
     }
 
-    /// Takes each photo's marks from `old`, for an index loaded while marks could change.
+    /// Takes each photo's marks, keywords, albums and stack from `old`, for an index
+    /// loaded while they could change.
     pub fn carry_marks(&mut self, old: &PhotoIndex) {
         for (r, id) in self.ids.iter().enumerate() {
             if let Some(&o) = old.row_of.get(id) {
                 self.marks[r] = old.marks[o as usize];
             }
         }
+        self.carry_org(old);
     }
 
     /// Updates the average colour and displayed aspect of a photo already in the index.

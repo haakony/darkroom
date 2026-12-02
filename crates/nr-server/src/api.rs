@@ -27,7 +27,8 @@ pub fn router(state: Arc<AppState>, ui: Option<PathBuf>) -> Router {
         .route("/api/redo", post(redo))
         .route("/api/thumbs/{id}", get(thumbs::thumb))
         .route("/api/previews/{id}", get(thumbs::preview))
-        .route("/api/full/{id}", get(thumbs::full));
+        .route("/api/full/{id}", get(thumbs::full))
+        .merge(crate::organise::routes());
     if let Some(dir) = ui {
         let index = dir.join("index.html");
         app = app.fallback_service(

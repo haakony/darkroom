@@ -1,7 +1,7 @@
-use crate::index::Marks;
-use crate::{Catalog, MarkChange, now};
+use crate::index::{Marks, PhotoIndex};
+use crate::{Catalog, MarkChange};
 use anyhow::Result;
-use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -28,7 +28,6 @@ impl Catalog {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute("DELETE FROM ops WHERE undone = 1", [])?;
         let mut before = Vec::with_capacity(ids.len());
         let mut after = Vec::with_capacity(ids.len());
         for &id in ids {
@@ -44,70 +43,14 @@ impl Catalog {
             change: change.clone(),
             before,
         };
-        tx.execute(
-            "INSERT INTO ops (time, kind, payload) VALUES (?1, 'marks', ?2)",
-            params![now(), serde_json::to_string(&op)?],
-        )?;
+        crate::history::log(&tx, "marks", &serde_json::to_string(&op)?)?;
         tx.commit()?;
-        Ok(self.patch(&after))
+        let changed = self.patch(&after);
+        self.on_photos_changed(&changed.iter().map(|c| c.0).collect::<Vec<_>>());
+        Ok(changed)
     }
 
-    /// Reverts the newest change that has not been undone; `None` when there is none.
-    pub fn undo(&mut self) -> Result<Option<Changed>> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let last: Option<(i64, String)> = tx
-            .query_row(
-                "SELECT id, payload FROM ops WHERE kind = 'marks' AND undone = 0
-                 ORDER BY id DESC LIMIT 1",
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        let Some((op_id, payload)) = last else {
-            return Ok(None);
-        };
-        let op: MarksOp = serde_json::from_str(&payload)?;
-        let restore: Vec<(u32, Marks)> = op.before.iter().map(|&(id, m)| (id, Marks(m))).collect();
-        write(&tx, &restore)?;
-        tx.execute("UPDATE ops SET undone = 1 WHERE id = ?1", [op_id])?;
-        tx.commit()?;
-        Ok(Some(self.patch(&restore)))
-    }
-
-    /// Re-applies the oldest undone change; `None` when nothing is waiting.
-    pub fn redo(&mut self) -> Result<Option<Changed>> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let next: Option<(i64, String)> = tx
-            .query_row(
-                "SELECT id, payload FROM ops WHERE kind = 'marks' AND undone = 1
-                 ORDER BY id ASC LIMIT 1",
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        let Some((op_id, payload)) = next else {
-            return Ok(None);
-        };
-        let op: MarksOp = serde_json::from_str(&payload)?;
-        let after: Vec<(u32, Marks)> = op
-            .before
-            .iter()
-            .filter_map(|&(id, _)| {
-                let row = *self.index.row_of.get(&id)? as usize;
-                Some((id, apply(self.index.marks[row], &op.change)))
-            })
-            .collect();
-        write(&tx, &after)?;
-        tx.execute("UPDATE ops SET undone = 0 WHERE id = ?1", [op_id])?;
-        tx.commit()?;
-        Ok(Some(self.patch(&after)))
-    }
-
-    fn patch(&mut self, marks: &[(u32, Marks)]) -> Changed {
+    pub(crate) fn patch(&mut self, marks: &[(u32, Marks)]) -> Changed {
         for &(id, m) in marks {
             if let Some(&row) = self.index.row_of.get(&id) {
                 self.index.marks[row as usize] = m;
@@ -117,7 +60,27 @@ impl Catalog {
     }
 }
 
-fn write(tx: &Transaction, marks: &[(u32, Marks)]) -> Result<()> {
+/// The marks to write for undoing (`undo`) or redoing a logged marks change.
+pub(crate) fn plan(ix: &PhotoIndex, payload: &str, undo: bool) -> Result<Vec<(u32, Marks)>> {
+    let op: MarksOp = serde_json::from_str(payload)?;
+    Ok(op
+        .before
+        .iter()
+        .filter_map(|&(id, m)| {
+            let row = *ix.row_of.get(&id)? as usize;
+            Some((
+                id,
+                if undo {
+                    Marks(m)
+                } else {
+                    apply(ix.marks[row], &op.change)
+                },
+            ))
+        })
+        .collect())
+}
+
+pub(crate) fn write(tx: &Transaction, marks: &[(u32, Marks)]) -> Result<()> {
     let mut stmt =
         tx.prepare_cached("UPDATE photos SET rating = ?2, flag = ?3, label = ?4 WHERE id = ?1")?;
     for &(id, m) in marks {

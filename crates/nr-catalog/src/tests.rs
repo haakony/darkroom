@@ -231,7 +231,10 @@ fn undo_and_redo_marks() {
     )
     .unwrap();
     let back = cat.undo().unwrap().unwrap();
-    assert_eq!(back, [(2, Marks::new(1, Flag::Pick, 1).0)]);
+    assert_eq!(
+        back,
+        Undone::Marks(vec![(2, Marks::new(1, Flag::Pick, 1).0)])
+    );
     cat.undo().unwrap().unwrap();
     assert_eq!((rating(&cat, 2), rating(&cat, 3)), (3, 5));
     assert!(cat.undo().unwrap().is_none());

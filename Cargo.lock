@@ -672,6 +672,7 @@ dependencies = [
  "nr-catalog",
  "rand 0.10.4",
  "rusqlite",
+ "serde_json",
 ]
 
 [[package]]

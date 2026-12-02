@@ -93,6 +93,22 @@ ALTER TABLE photos ADD COLUMN stack_id INTEGER REFERENCES stacks(id);
 ALTER TABLE photos ADD COLUMN missing INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE photos ADD COLUMN xmp_mtime INTEGER;
 "#,
+    // 4 (org): stack lookups, album order, and stacks that heal when a member row is deleted.
+    r#"
+CREATE INDEX photos_stack ON photos(stack_id) WHERE stack_id IS NOT NULL;
+CREATE INDEX album_photos_order ON album_photos(album_id, position);
+CREATE INDEX keywords_parent ON keywords(parent_id);
+CREATE INDEX albums_parent ON albums(parent_id);
+CREATE TRIGGER photos_leave_stack AFTER DELETE ON photos WHEN OLD.stack_id IS NOT NULL
+BEGIN
+    UPDATE photos SET stack_id = NULL WHERE stack_id = OLD.stack_id
+        AND (SELECT COUNT(*) FROM photos WHERE stack_id = OLD.stack_id) < 2;
+    DELETE FROM stacks WHERE id = OLD.stack_id
+        AND NOT EXISTS (SELECT 1 FROM photos WHERE stack_id = OLD.stack_id);
+    UPDATE stacks SET top_photo = (SELECT MIN(id) FROM photos WHERE stack_id = OLD.stack_id)
+        WHERE id = OLD.stack_id AND top_photo = OLD.id;
+END;
+"#,
 ];
 
 pub fn open(path: &std::path::Path) -> Result<Connection> {

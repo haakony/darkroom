@@ -1,8 +1,21 @@
+mod album_edit;
+pub mod albums;
+mod history;
 pub mod index;
+mod keyword_edit;
+pub mod keywords;
 mod marks;
+pub mod org;
 pub mod schema;
+mod stack_auto;
+pub mod stacks;
 pub mod text;
 pub mod view;
+
+pub use album_edit::{AlbumOut, AlbumsChanged};
+pub use history::Undone;
+pub use keyword_edit::{KeywordOut, KeywordsChanged};
+pub use org::{KeywordRef, Refused};
 
 use anyhow::Result;
 use index::{Flag, PhotoIndex};
@@ -14,6 +27,8 @@ pub struct Catalog {
     pub dir: PathBuf,
     pub conn: Connection,
     pub index: PhotoIndex,
+    /// Called with photo ids after their marks or keywords change (sidecar writes).
+    pub photos_changed: Vec<org::PhotosHook>,
 }
 
 /// A change to ratings, flags or labels; fields left out stay as they are.
@@ -50,6 +65,10 @@ pub struct PhotoInfo {
     pub label: u8,
     pub thumb_ver: u32,
     pub synthetic: bool,
+    pub keywords: Vec<org::PhotoKeyword>,
+    /// Manual albums holding the photo.
+    pub albums: Vec<u32>,
+    pub stack: Option<org::PhotoStack>,
 }
 
 impl Catalog {
@@ -61,6 +80,7 @@ impl Catalog {
             dir: dir.to_owned(),
             conn,
             index,
+            photos_changed: Vec::new(),
         })
     }
 
@@ -75,7 +95,7 @@ impl Catalog {
 
     pub fn photo(&self, id: u32) -> Result<Option<PhotoInfo>> {
         use rusqlite::OptionalExtension;
-        Ok(self
+        let info = self
             .conn
             .query_row(
                 "SELECT p.id, r.path, f.rel_path, p.file_name, p.format, p.width, p.height,
@@ -114,10 +134,14 @@ impl Catalog {
                         label: r.get(12)?,
                         thumb_ver: r.get(13)?,
                         synthetic: r.get::<_, i64>(14)? != 0,
+                        keywords: Vec::new(),
+                        albums: Vec::new(),
+                        stack: None,
                     })
                 },
             )
-            .optional()?)
+            .optional()?;
+        info.map(|i| self.with_org(i)).transpose()
     }
 }
 
@@ -131,4 +155,10 @@ pub fn now() -> i64 {
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_albums;
+#[cfg(test)]
 mod tests_index;
+#[cfg(test)]
+mod tests_keywords;
+#[cfg(test)]
+mod tests_stacks;

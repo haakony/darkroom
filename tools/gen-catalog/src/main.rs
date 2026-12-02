@@ -1,5 +1,7 @@
 //! Builds synthetic catalogs for scale tests and times views against them.
-//! Usage: `gen-catalog make <dir> [count]` or `gen-catalog bench <dir>`.
+//! Usage: `gen-catalog make <dir> [count]`, `gen-catalog org <dir>` or `gen-catalog bench <dir>`.
+
+mod org;
 
 use anyhow::{Context, Result, bail};
 use nr_catalog::{Catalog, MarkChange, index::Flag, view};
@@ -17,8 +19,9 @@ fn main() -> Result<()> {
     {
         ["make", dir] => make(Path::new(dir), 1_000_000),
         ["make", dir, n] => make(Path::new(dir), n.parse().context("count")?),
+        ["org", dir] => org::make(&mut Catalog::open(Path::new(dir))?),
         ["bench", dir] => bench(Path::new(dir)),
-        _ => bail!("usage: gen-catalog make <dir> [count] | gen-catalog bench <dir>"),
+        _ => bail!("usage: gen-catalog make|org|bench <dir> [count]"),
     }
 }
 
@@ -148,7 +151,7 @@ fn make(dir: &Path, count: u32) -> Result<()> {
         started.elapsed().as_secs_f64()
     );
     cat.reload_index()?;
-    Ok(())
+    org::make(&mut cat)
 }
 
 fn bench(dir: &Path) -> Result<()> {
@@ -230,22 +233,9 @@ fn bench(dir: &Path) -> Result<()> {
         ("text no match", text("zzzz")),
     ]);
     for (name, spec) in &cases {
-        let mut times = Vec::new();
-        let mut v = None;
-        for _ in 0..7 {
-            let t = Instant::now();
-            v = Some(cat.view(spec));
-            times.push(ms(t));
-        }
-        times.sort_by(f64::total_cmp);
-        let v = v.unwrap();
-        println!(
-            "{name:<20} {:>8.1} ms  {:>8} photos {:>6} sections",
-            times[3],
-            v.ids.len(),
-            v.sections.len()
-        );
+        time_view(&cat, name, spec);
     }
+    org::bench(&mut cat, time_view)?;
     let ids: Vec<u32> = cat.index.ids.iter().copied().take(1000).collect();
     let t = Instant::now();
     cat.set_marks(
@@ -284,6 +274,25 @@ fn bench_append(cat: &mut Catalog) {
     let t = Instant::now();
     let fresh = PhotoIndex::load(&cat.conn).map(|ix| ix.ids.len());
     println!("full index reload:   {:>8.1} ms ({fresh:?} photos)", ms(t));
+}
+
+/// Prints the median of seven runs of a view.
+fn time_view(cat: &Catalog, name: &str, spec: &view::ViewSpec) {
+    let mut times = Vec::new();
+    let mut v = None;
+    for _ in 0..7 {
+        let t = Instant::now();
+        v = Some(cat.view(spec));
+        times.push(ms(t));
+    }
+    times.sort_by(f64::total_cmp);
+    let v = v.unwrap();
+    println!(
+        "{name:<20} {:>8.1} ms  {:>8} photos {:>6} sections",
+        times[3],
+        v.ids.len(),
+        v.sections.len()
+    );
 }
 
 fn ms(t: Instant) -> f64 {
