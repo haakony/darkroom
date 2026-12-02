@@ -234,4 +234,6 @@ mod tests_index;
 #[cfg(test)]
 mod tests_keywords;
 #[cfg(test)]
+mod tests_migrate;
+#[cfg(test)]
 mod tests_stacks;

@@ -208,11 +208,12 @@ impl Catalog {
         tx.execute(
             "INSERT INTO photos (folder_id, file_name, file_size, file_mtime, format, width,
                  height, orientation, capture_time, camera, lens, iso, aperture, shutter, focal,
-                 gps_lat, gps_lon, avg_color, synthetic, added_time, aspect, missing, master_id)
+                 gps_lat, gps_lon, avg_color, synthetic, added_time, aspect, missing, master_id,
+                 place_city, place_admin1, place_country, place_cc)
              SELECT folder_id, file_name, file_size, file_mtime, format, width, height,
                  orientation, capture_time, camera, lens, iso, aperture, shutter, focal,
                  gps_lat, gps_lon, avg_color, synthetic, ?2, aspect, missing,
-                 COALESCE(master_id, id)
+                 COALESCE(master_id, id), place_city, place_admin1, place_country, place_cc
              FROM photos WHERE id = ?1",
             params![id, now()],
         )?;
@@ -242,6 +243,18 @@ impl Catalog {
         )?;
         tx.commit()?;
         self.index.append(vec![row]);
+        // The copy shares its master's location and place, so it shows on the map at once.
+        let at: (Option<f64>, Option<f64>) = self.conn.query_row(
+            "SELECT gps_lat, gps_lon FROM photos WHERE id = ?1",
+            [new],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if let ((Some(lat), Some(lon)), Some(&row)) = (at, self.index.row_of.get(&new)) {
+            let place = self.photo_place(new)?;
+            self.index
+                .geo
+                .set(row as usize, Some((lat, lon)), place.as_ref());
+        }
         Ok(new)
     }
 

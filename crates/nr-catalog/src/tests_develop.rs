@@ -4,50 +4,6 @@ use serde_json::json;
 use std::sync::{Arc, Mutex};
 
 #[test]
-fn migration_6_keeps_rows_and_links_from_version_5() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("catalog.db");
-    {
-        let conn = rusqlite::Connection::open(&db).unwrap();
-        conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
-        for sql in &schema::MIGRATIONS[..5] {
-            conn.execute_batch(sql).unwrap();
-        }
-        conn.execute_batch(
-            "PRAGMA user_version = 5;
-             INSERT INTO roots VALUES (1, '/p');
-             INSERT INTO folders VALUES (1, 1, NULL, '');
-             INSERT INTO photos (id, folder_id, file_name, file_size, file_mtime, format,
-                 added_time, rating, xmp_state) VALUES (7, 1, 'a.jpg', 1, 0, 'jpeg', 5, 4, 2);
-             INSERT INTO keywords VALUES (1, NULL, 'cat');
-             INSERT INTO photo_keywords VALUES (7, 1);
-             INSERT INTO albums VALUES (1, NULL, 'A', 'manual', NULL, 0);
-             INSERT INTO album_photos VALUES (1, 7, 1.0);",
-        )
-        .unwrap();
-    }
-    let cat = Catalog::open(dir.path()).unwrap();
-    let p = cat.photo(7).unwrap().unwrap();
-    assert_eq!(
-        (p.rating, p.xmp, p.edit_ver, p.master),
-        (4, "written", 0, None)
-    );
-    assert_eq!(p.keywords.len(), 1);
-    assert_eq!(p.albums, [1]);
-    let fk: bool = cat
-        .conn
-        .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
-        .unwrap();
-    assert!(fk);
-    let dup = cat.conn.execute(
-        "INSERT INTO photos (folder_id, file_name, file_size, file_mtime, format, added_time)
-         VALUES (1, 'a.jpg', 1, 0, 'jpeg', 0)",
-        [],
-    );
-    assert!(dup.is_err(), "masters stay unique per folder and name");
-}
-
-#[test]
 fn edits_history_undo_and_coalescing() {
     let (_d, mut cat) = fixture();
     let seen = Arc::new(Mutex::new(Vec::new()));
