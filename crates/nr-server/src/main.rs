@@ -2,11 +2,14 @@ mod api;
 mod auth;
 mod files;
 mod live;
+mod lrcat;
 mod organise;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_files;
+#[cfg(test)]
+mod tests_lrcat;
 #[cfg(test)]
 mod tests_organise;
 mod thumbs;

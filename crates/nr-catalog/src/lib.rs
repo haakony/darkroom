@@ -1,5 +1,6 @@
 mod album_edit;
 pub mod albums;
+mod bulk;
 mod history;
 pub mod index;
 mod keyword_edit;

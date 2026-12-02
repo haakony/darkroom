@@ -117,6 +117,17 @@ ALTER TABLE photos ADD COLUMN xmp_dirty INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX photos_xmp_dirty ON photos(id) WHERE xmp_dirty = 1;
 CREATE INDEX photos_missing ON photos(id) WHERE missing = 1;
 "#,
+    // 6 (lrcat): what a Lightroom catalog import created, so importing again reuses it.
+    r#"
+CREATE TABLE lrcat_map (
+    catalog TEXT NOT NULL,
+    kind    TEXT NOT NULL,
+    lr_id   TEXT NOT NULL,
+    nr_id   INTEGER NOT NULL,
+    stamp   TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (catalog, kind, lr_id)
+) WITHOUT ROWID;
+"#,
 ];
 
 pub fn open(path: &std::path::Path) -> Result<Connection> {

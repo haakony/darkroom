@@ -41,7 +41,11 @@ impl Queue {
 pub struct Indexer {
     queue: Queue,
     watcher: Option<Arc<Watcher>>,
+    waiters: Waiters,
 }
+
+/// Per root, who wants to hear when its photos are in the catalog (thumbnails may follow).
+pub(crate) type Waiters = Arc<Mutex<HashMap<u32, Vec<Sender<()>>>>>;
 
 #[derive(Default)]
 pub struct Options {
@@ -60,6 +64,17 @@ pub(crate) struct Ctx {
     pub pool: rayon::ThreadPool,
     pub xmp: Option<XmpQueue>,
     pub watcher: Option<Arc<Watcher>>,
+    pub waiters: Waiters,
+}
+
+impl Ctx {
+    /// Wakes everyone waiting for `root`'s photos to be in the catalog.
+    pub fn indexed(&self, root: u32) {
+        let mut w = self.waiters.lock().unwrap_or_else(|e| e.into_inner());
+        for tx in w.remove(&root).unwrap_or_default() {
+            let _ = tx.send(());
+        }
+    }
 }
 
 /// Photos read and written per catalog transaction.
@@ -104,7 +119,9 @@ impl Indexer {
                 .map(Arc::new),
             false => None,
         };
+        let waiters = Waiters::default();
         let ctx = Ctx {
+            waiters: waiters.clone(),
             db: cat_dir.join("catalog.db"),
             cat,
             images,
@@ -130,15 +147,31 @@ impl Indexer {
                             (ctx.events)(job(root, Phase::Done, 0, 0));
                         }
                     }
+                    ctx.indexed(root);
                     tracing::info!(root, secs = t.elapsed().as_secs_f64(), "root indexed");
                 }
             })?;
-        Ok(Indexer { queue, watcher })
+        Ok(Indexer {
+            queue,
+            watcher,
+            waiters,
+        })
     }
 
     /// Queues a full (re)scan of `root`.
     pub fn queue(&self, root: u32) {
         self.queue.queue_scope(root, Scope::Full);
+    }
+
+    /// Queues a full scan of `root`; the receiver hears once its photos are in the
+    /// catalog (before thumbnails), or the pass failed.
+    pub fn queue_wait(&self, root: u32) -> std::sync::mpsc::Receiver<()> {
+        let (tx, rx) = channel();
+        let mut w = self.waiters.lock().unwrap_or_else(|e| e.into_inner());
+        w.entry(root).or_default().push(tx);
+        drop(w);
+        self.queue(root);
+        rx
     }
 
     /// Queues a rescan of some folders of `root`: relative path and whether recursive.

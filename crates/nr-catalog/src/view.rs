@@ -21,6 +21,9 @@ pub struct Filter {
     pub collapse_stacks: bool,
     /// Only photos whose file is missing (true) or present (false).
     pub missing: Option<bool>,
+    /// Capture time range, inclusive, in the index's camera-local seconds.
+    pub time_min: Option<i64>,
+    pub time_max: Option<i64>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -180,6 +183,8 @@ fn keeper<'a>(ix: &'a PhotoIndex, f: &'a Filter, depth: u8) -> impl Fn(u32) -> b
             && org.as_ref().is_none_or(|o| o[r])
             && f.missing
                 .is_none_or(|m| ix.missing.contains(&ix.ids[r]) == m)
+            && f.time_min.is_none_or(|t| ix.time[r] >= t)
+            && f.time_max.is_none_or(|t| ix.time[r] <= t)
     }
 }
 
