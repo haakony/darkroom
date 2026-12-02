@@ -1,19 +1,78 @@
 mod api;
 mod auth;
+mod live;
+#[cfg(test)]
+mod tests;
 mod thumbs;
 
 use anyhow::{Context, Result, bail};
 use nr_catalog::Catalog;
+use nr_index::{Event, Images, Indexer};
 use std::{
     net::SocketAddr,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
+use tokio::sync::{Semaphore, broadcast};
 
 pub struct AppState {
-    pub cat: Mutex<Catalog>,
+    pub cat: Arc<Mutex<Catalog>>,
+    pub images: Arc<Images>,
+    pub indexer: Indexer,
+    /// JSON event messages for `WS /api/events`.
+    pub events: broadcast::Sender<String>,
+    /// Bounds decodes started by requests, so a scroll burst cannot exhaust memory.
+    pub renders: Semaphore,
     pub token: String,
     pub port: u16,
+}
+
+impl AppState {
+    /// Opens the image tiers and the indexer for an opened catalog.
+    pub fn new(dir: &Path, cat: Catalog, token: String, port: u16) -> Result<Arc<AppState>> {
+        let cat = Arc::new(Mutex::new(cat));
+        let (events, _) = broadcast::channel(4096);
+        let tx = events.clone();
+        let sink: nr_index::EventSink = Arc::new(move |e: Event| {
+            let _ = tx.send(e.to_json());
+        });
+        let cache_mb: u64 = std::env::var("NR_CACHE_MB")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(4096);
+        let images = Arc::new(Images::open(
+            dir,
+            cat.clone(),
+            sink.clone(),
+            cache_mb << 20,
+        )?);
+        let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+        let threads = std::env::var("NR_INDEX_THREADS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or((cores / 2).clamp(1, 12));
+        let indexer = Indexer::start(dir, cat.clone(), images.clone(), sink, threads)?;
+        Ok(Arc::new(AppState {
+            cat,
+            images,
+            indexer,
+            events,
+            renders: Semaphore::new((cores / 2).clamp(2, 16)),
+            token,
+            port,
+        }))
+    }
+
+    /// Re-scans every root whose folder is present, picking up changes made while closed.
+    pub fn rescan_all(&self) -> Result<()> {
+        let roots = nr_index::roots::all(&self.cat.lock().unwrap())?;
+        for (id, path) in roots {
+            if path.is_dir() {
+                self.indexer.queue(id);
+            }
+        }
+        Ok(())
+    }
 }
 
 struct Args {
@@ -64,11 +123,8 @@ async fn main() -> Result<()> {
     let port = listener.local_addr()?.port();
     let token = args.token.unwrap_or_else(auth::random_token);
     tracing::info!(photos = cat.index.ids.len(), port, "catalog open");
-    let state = Arc::new(AppState {
-        cat: Mutex::new(cat),
-        token,
-        port,
-    });
+    let state = AppState::new(&args.catalog, cat, token, port)?;
+    state.rescan_all()?;
     let app = api::router(state.clone(), args.ui);
     // The Electron shell waits for this exact line on stdout.
     println!("NR_CORE_READY {}", serde_json::json!({ "port": port }));

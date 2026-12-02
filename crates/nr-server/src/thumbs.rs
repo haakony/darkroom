@@ -1,17 +1,12 @@
 use crate::AppState;
-use crate::api::{ApiError, with_cat};
+use crate::api::ApiError;
 use axum::{
     extract::{Path, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
-use rusqlite::OptionalExtension;
+pub use nr_index::{FULL_EDGE, PREVIEW_EDGE, THUMB_EDGE};
 use std::sync::Arc;
-
-/// Long-edge sizes for the three image tiers.
-pub const THUMB_EDGE: u32 = 384;
-pub const PREVIEW_EDGE: u32 = 2048;
-pub const FULL_EDGE: u32 = 3000;
 
 type St = State<Arc<AppState>>;
 
@@ -27,35 +22,39 @@ pub async fn full(st: St, id: Path<u32>) -> Result<Response, ApiError> {
     image_tier(st, id, FULL_EDGE, 90).await
 }
 
+/// Serves one tier: synthetic photos are drawn, real ones come from the thumbnail
+/// store or tier cache, or are decoded now (bounded by `renders`).
 async fn image_tier(
     State(st): St,
     Path(id): Path<u32>,
     edge: u32,
     q: u8,
 ) -> Result<Response, ApiError> {
-    let row = with_cat(&st, move |cat| {
-        Ok(cat
-            .conn
-            .query_row(
-                "SELECT synthetic, avg_color, aspect FROM photos WHERE id = ?1",
-                [id],
-                |r| {
-                    Ok((
-                        r.get::<_, i64>(0)? != 0,
-                        r.get::<_, u32>(1)?,
-                        r.get::<_, f64>(2)?,
-                    ))
-                },
-            )
-            .optional()?)
-    })
-    .await?;
-    let Some((true, color, aspect)) = row else {
+    let images = st.images.clone();
+    let src = tokio::task::spawn_blocking(move || images.source(id)).await??;
+    let Some(src) = src else {
         return Ok(StatusCode::NOT_FOUND.into_response());
     };
-    let (w, h) = fit(aspect, edge);
-    let jpeg = tokio::task::spawn_blocking(move || synthetic_jpeg(id, color, w, h, q)).await??;
-    Ok(jpeg_response(jpeg))
+    if src.synthetic {
+        let (w, h) = fit(src.aspect, edge);
+        let jpeg =
+            tokio::task::spawn_blocking(move || synthetic_jpeg(id, src.color, w, h, q)).await??;
+        return Ok(jpeg_response(jpeg));
+    }
+    let _permit = st.renders.acquire().await?;
+    let images = st.images.clone();
+    let jpeg = tokio::task::spawn_blocking(move || {
+        if edge == THUMB_EDGE {
+            images.thumb(&src)
+        } else {
+            images.tier(&src, edge, q)
+        }
+    })
+    .await??;
+    Ok(match jpeg {
+        Some(j) => jpeg_response(j),
+        None => (StatusCode::NOT_FOUND, "cannot decode this file").into_response(),
+    })
 }
 
 pub fn jpeg_response(jpeg: Vec<u8>) -> Response {
