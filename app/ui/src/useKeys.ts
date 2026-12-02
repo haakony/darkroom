@@ -4,7 +4,7 @@ import { stepIn, type AnyLayout, type LayoutKind } from "./library/geometry";
 import { changeForKey } from "./library/marks";
 import type { Library } from "./useLibrary";
 
-const MODE_KEYS: Record<string, Mode> = { g: "grid", e: "loupe", c: "compare", n: "survey", b: "cull" };
+const MODE_KEYS: Record<string, Mode> = { g: "grid", e: "loupe", c: "compare", n: "survey", b: "cull", d: "develop", m: "map" };
 
 export interface KeyCtx {
   lib: Library;
@@ -18,6 +18,8 @@ export interface KeyCtx {
   togglePanels: () => void;
   setKind: (f: (k: LayoutKind) => LayoutKind) => void;
   palette: () => void;
+  exportPhotos: () => void;
+  importLr: () => void;
   quick: (n: number) => void;
   stack: (unstack: boolean) => void;
   toTarget: () => void;
@@ -40,6 +42,8 @@ export function useKeys(c: KeyCtx) {
       if (mod && key === "f") return take(() => document.getElementById("search")?.focus());
       if (mod && key === "g" && view?.count) return take(() => c.stack(e.shiftKey));
       if (mod && key === "b") return take(c.toTarget);
+      if (mod && e.shiftKey && key === "e" && view?.count) return take(c.exportPhotos);
+      if (mod && e.shiftKey && key === "i") return take(c.importLr);
       if (e.altKey && !mod && /^Digit[1-9]$/.test(e.code)) return take(() => c.quick(Number(e.code.slice(5)) - 1));
       if (e.key === "Tab" && plain) return take(c.togglePanels);
       if (plain && key === "k" && view?.count) return take(c.palette);

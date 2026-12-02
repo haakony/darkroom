@@ -3,6 +3,10 @@ import { fetchFolders, fetchPhoto, fetchRoots, fetchView, postHistory, type Chan
 import { createKeyword } from "./api/org";
 import { LeftPanel } from "./LeftPanel";
 import { Compare, Cull, Loupe, Survey } from "./loupe";
+import { Develop } from "./develop";
+import { ExportDialog } from "./develop/ExportDialog";
+import { ImportDialog } from "./import";
+import { MapView } from "./map";
 import { FilterBar } from "./library/FilterBar";
 import type { AnyLayout, LayoutKind } from "./library/geometry";
 import { Grid } from "./library/Grid";
@@ -22,9 +26,9 @@ import { StatusBar } from "./StatusBar";
 import { useKeys } from "./useKeys";
 import { useLibrary } from "./useLibrary";
 
-export type Mode = "grid" | "loupe" | "compare" | "survey" | "cull";
-const VIEWERS = { loupe: Loupe, compare: Compare, survey: Survey, cull: Cull };
-type Dialog = { confirm: ConfirmSpec } | { path: PathSpec } | { smart: SmartSpec } | { settings: true } | { palette: true } | null;
+export type Mode = "grid" | "loupe" | "compare" | "survey" | "cull" | "develop" | "map";
+const VIEWERS = { loupe: Loupe, compare: Compare, survey: Survey, cull: Cull, develop: Develop, map: MapView };
+type Dialog = { exportIds: number[] } | { importLr: true } | { confirm: ConfirmSpec } | { path: PathSpec } | { smart: SmartSpec } | { settings: true } | { palette: true } | null;
 
 let dragIds: number[] = [];
 
@@ -139,6 +143,8 @@ export function App() {
     togglePanels: () => setPanels((p) => !p),
     setKind,
     palette: () => setDialog({ palette: true }),
+    exportPhotos: () => setDialog({ exportIds: targets().map((i) => view!.ids[i]) }),
+    importLr: () => setDialog({ importLr: true }),
     quick: (n) => (quickIds[n] !== undefined ? toggleKw(quickIds[n]) : setNotice(`No quick keyword ${n + 1}: use Edit on the quick keyword bar`)),
     stack: (un) => (un ? act.unstack(ids(targets()), info) : act.stack(ids(targets()), view?.ids[focus])),
     toTarget: () => toTarget(targets()),
@@ -243,7 +249,7 @@ export function App() {
           <div className="empty">Unfolding stacks for culling…</div>
         ) : Viewer ? (
           <div className="viewer">
-            <Viewer view={view} version={lib.version} focus={focus} selection={selection} onFocus={setFocus} onSelection={setSelection} onMark={lib.mark} onExit={() => setMode("grid")} />
+            <Viewer view={view} version={lib.version} focus={focus} selection={selection} onFocus={setFocus} onSelection={setSelection} onMark={lib.mark} onExit={() => setMode("grid")} spec={spec} onSpec={lib.setSpec} />
           </div>
         ) : filter.missing ? (
           <MissingList view={view} focus={focus} selection={selection} onPointer={onPointer} onLocate={(i, p) => act.locate(view.ids[i], p)} onForget={(idx) => act.forget(ids(idx), () => setSelection(new Set()))} />
@@ -313,6 +319,8 @@ export function App() {
         </aside>
       )}
       {menu && <Menu {...menu} onClose={() => setMenu(null)} />}
+      {dialog && "exportIds" in dialog && <ExportDialog ids={dialog.exportIds} onClose={close} />}
+      {dialog && "importLr" in dialog && <ImportDialog onClose={close} />}
       {dialog && "confirm" in dialog && <Confirm spec={dialog.confirm} onClose={close} />}
       {dialog && "path" in dialog && <PathPrompt spec={dialog.path} onClose={close} />}
       {dialog && "settings" in dialog && <SettingsDialog settings={org.settings} onSave={org.saveSettings} onClose={close} />}
