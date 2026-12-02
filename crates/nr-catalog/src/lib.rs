@@ -95,7 +95,22 @@ impl Catalog {
     }
 
     pub fn reload_index(&mut self) -> Result<()> {
+        let edits = self.index.geo.edits;
         self.index = PhotoIndex::load(&self.conn)?;
+        self.index.geo.edits = edits;
+        Ok(())
+    }
+
+    /// Swaps in `fresh`, loaded without the lock when `index.geo.edits()` was `seen`,
+    /// keeping marks, organisation and locations that changed meanwhile.
+    pub fn swap_index(&mut self, mut fresh: PhotoIndex, seen: u64) -> Result<()> {
+        fresh.carry_marks(&self.index);
+        let edits = self.index.geo.edits;
+        if edits != seen {
+            geo::load(&mut fresh, &self.conn)?;
+        }
+        fresh.geo.edits = edits;
+        self.index = fresh;
         Ok(())
     }
 

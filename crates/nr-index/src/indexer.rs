@@ -232,14 +232,19 @@ pub(crate) fn read_metas<'a>(
 }
 
 /// Loads a fresh index without holding the catalog lock, then swaps it in,
-/// keeping marks that changed meanwhile.
+/// keeping marks and locations that changed meanwhile.
 pub(crate) fn reload_index(ctx: &Ctx) -> Result<()> {
+    let seen = ctx
+        .cat
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .index
+        .geo
+        .edits();
     let conn = nr_catalog::schema::open(&ctx.db)?;
-    let mut fresh = PhotoIndex::load(&conn)?;
+    let fresh = PhotoIndex::load(&conn)?;
     let mut cat = ctx.cat.lock().unwrap_or_else(|e| e.into_inner());
-    fresh.carry_marks(&cat.index);
-    cat.index = fresh;
-    Ok(())
+    cat.swap_index(fresh, seen)
 }
 
 pub(crate) fn thumbs_phase(ctx: &Ctx, root: u32, ids: &[u32], quiet: bool) -> Result<()> {

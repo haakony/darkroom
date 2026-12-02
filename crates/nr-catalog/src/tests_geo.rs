@@ -246,3 +246,24 @@ fn clusters_count_at_several_zooms() {
     let five = clusters(&c.index, &picks, 0.0, world);
     assert_eq!((five.total, five.unplaced), (2, 0));
 }
+
+#[test]
+fn drag_during_reload_stays() {
+    let (_d, cat) = located();
+    let mut c = cat.into_inner().unwrap();
+    let seen = c.index.geo.edits();
+    let fresh = index::PhotoIndex::load(&c.conn).unwrap();
+    c.place_photos(&[5], Some(BERGEN)).unwrap();
+    c.swap_index(fresh, seen).unwrap();
+    let west_norway = bbox([5.0, 60.0, 6.0, 61.0]);
+    assert_eq!(
+        ids(&c, west_norway.clone()),
+        [5],
+        "a drag during a reload stays"
+    );
+    let seen = c.index.geo.edits();
+    let fresh = index::PhotoIndex::load(&c.conn).unwrap();
+    c.swap_index(fresh, seen).unwrap();
+    assert_eq!(ids(&c, west_norway), [5]);
+    assert_eq!(ids(&c, bbox([0.0, 55.0, 12.0, 65.0])), [1, 5]);
+}

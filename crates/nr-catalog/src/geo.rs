@@ -22,6 +22,8 @@ pub struct GeoCols {
     /// Lower-cased "city, admin1, country" for text matching; entry 0 is empty.
     places: Vec<String>,
     place_ids: HashMap<String, u32>,
+    /// Locations set since the catalog opened, so a reload can see it missed some.
+    pub(crate) edits: u64,
 }
 
 /// Mercator latitude limit, where the square world map ends.
@@ -57,12 +59,17 @@ impl GeoCols {
         self.place.resize(n, 0);
     }
 
+    pub fn edits(&self) -> u64 {
+        self.edits
+    }
+
     pub fn has(&self, row: usize) -> bool {
         !self.lat[row].is_nan()
     }
 
     /// Sets a row's location (or clears it) and its place name.
     pub fn set(&mut self, row: usize, at: Option<(f64, f64)>, place: Option<&Place>) {
+        self.edits += 1;
         let Some((lat, lon)) = at else {
             (self.lat[row], self.lon[row], self.place[row]) = (f32::NAN, f32::NAN, 0);
             return;
