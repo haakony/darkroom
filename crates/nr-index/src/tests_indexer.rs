@@ -171,8 +171,13 @@ fn indexes_a_root_then_picks_up_changes() {
     let (added, changed) = photo_counts(&events);
     assert_eq!(added, 1);
     assert!(changed >= 2);
-    assert_eq!(view_ids(&r.cat, None).len(), 4);
-    assert!(view_ids(&r.cat, Some("b.png")).is_empty());
+    assert_eq!(
+        view_ids(&r.cat, None).len(),
+        5,
+        "the deleted file stays, missing"
+    );
+    let b_id = view_ids(&r.cat, Some("b.png"))[0];
+    assert!(r.cat.lock().unwrap().photo(b_id).unwrap().unwrap().missing);
     let c_id = view_ids(&r.cat, Some("c.jpg"))[0];
     let c = r.images.source(c_id).unwrap().unwrap();
     assert_eq!(c.ver, 1);

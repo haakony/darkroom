@@ -1,0 +1,9 @@
+[package]
+name = "nr-xmp"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+serde = { version = "1.0.229", features = ["derive"] }

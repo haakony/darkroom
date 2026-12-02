@@ -14,7 +14,12 @@ pub struct Catalog {
     pub dir: PathBuf,
     pub conn: Connection,
     pub index: PhotoIndex,
+    /// Called with the ids whose marks or keywords changed (sidecar writes listen here).
+    pub photos_changed: Vec<PhotosHook>,
 }
+
+/// Runs after a commit, with the catalog lock held: it may only enqueue work.
+pub type PhotosHook = Box<dyn Fn(&[u32]) + Send>;
 
 /// A change to ratings, flags or labels; fields left out stay as they are.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -50,6 +55,9 @@ pub struct PhotoInfo {
     pub label: u8,
     pub thumb_ver: u32,
     pub synthetic: bool,
+    pub missing: bool,
+    /// Sidecar state: "none", "read", "written" or "failed".
+    pub xmp: &'static str,
 }
 
 impl Catalog {
@@ -61,7 +69,14 @@ impl Catalog {
             dir: dir.to_owned(),
             conn,
             index,
+            photos_changed: Vec::new(),
         })
+    }
+
+    pub fn on_photos_changed(&self, ids: &[u32]) {
+        for hook in &self.photos_changed {
+            hook(ids);
+        }
     }
 
     pub fn reload_index(&mut self) -> Result<()> {
@@ -114,10 +129,27 @@ impl Catalog {
                         label: r.get(12)?,
                         thumb_ver: r.get(13)?,
                         synthetic: r.get::<_, i64>(14)? != 0,
+                        missing: false,
+                        xmp: "none",
                     })
                 },
             )
-            .optional()?)
+            .optional()?
+            .map(|mut p| {
+                let files = self.conn.query_row(
+                    "SELECT missing, xmp_state FROM photos WHERE id = ?1",
+                    [id],
+                    |r| Ok((r.get::<_, i64>(0)? != 0, r.get::<_, i64>(1)?)),
+                );
+                if let Ok((missing, state)) = files {
+                    p.missing = missing;
+                    p.xmp = ["none", "read", "written", "failed"]
+                        .get(state as usize)
+                        .copied()
+                        .unwrap_or("none");
+                }
+                p
+            }))
     }
 }
 

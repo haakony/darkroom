@@ -9,14 +9,22 @@ pub mod images;
 pub mod indexer;
 mod looks;
 pub mod meta;
+mod pass;
 pub mod preview;
+pub mod relink;
 pub mod roots;
 pub mod scan;
+pub mod sidecar;
 pub mod store;
+pub mod watch;
+pub mod xmpdb;
+pub mod xmpq;
+mod xmpwrite;
 
 pub use events::{Event, EventSink, Phase};
 pub use images::{Images, Source};
-pub use indexer::Indexer;
+pub use indexer::{Indexer, Options};
+pub use xmpq::XmpQueue;
 
 use std::path::Path;
 
@@ -91,4 +99,12 @@ mod fixtures;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_files;
+#[cfg(test)]
 mod tests_indexer;
+#[cfg(test)]
+mod tests_rig;
+#[cfg(test)]
+mod tests_watch;
+#[cfg(test)]
+mod tests_xmpq;

@@ -49,7 +49,9 @@ impl Catalog {
             params![now(), serde_json::to_string(&op)?],
         )?;
         tx.commit()?;
-        Ok(self.patch(&after))
+        let changed = self.patch(&after);
+        self.marks_hook(&changed);
+        Ok(changed)
     }
 
     /// Reverts the newest change that has not been undone; `None` when there is none.
@@ -73,7 +75,9 @@ impl Catalog {
         write(&tx, &restore)?;
         tx.execute("UPDATE ops SET undone = 1 WHERE id = ?1", [op_id])?;
         tx.commit()?;
-        Ok(Some(self.patch(&restore)))
+        let changed = self.patch(&restore);
+        self.marks_hook(&changed);
+        Ok(Some(changed))
     }
 
     /// Re-applies the oldest undone change; `None` when nothing is waiting.
@@ -104,7 +108,14 @@ impl Catalog {
         write(&tx, &after)?;
         tx.execute("UPDATE ops SET undone = 0 WHERE id = ?1", [op_id])?;
         tx.commit()?;
-        Ok(Some(self.patch(&after)))
+        let changed = self.patch(&after);
+        self.marks_hook(&changed);
+        Ok(Some(changed))
+    }
+
+    fn marks_hook(&self, changed: &Changed) {
+        let ids: Vec<u32> = changed.iter().map(|&(id, _)| id).collect();
+        self.on_photos_changed(&ids);
     }
 
     fn patch(&mut self, marks: &[(u32, Marks)]) -> Changed {

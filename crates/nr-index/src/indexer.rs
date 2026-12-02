@@ -1,37 +1,69 @@
 //! The background indexer: one thread working through a queue of roots, each run
 //! going scan, metadata, thumbs, done, with a worker pool for the heavy parts.
 
-use crate::batch::Writer;
 use crate::events::{Event, EventSink, Phase, Throttle};
 use crate::images::Images;
 use crate::meta::{self, Meta};
-use crate::scan::{self, Found};
+use crate::scan::{Found, Scope};
+use crate::watch::Watcher;
+use crate::xmpq::XmpQueue;
 use anyhow::Result;
 use nr_catalog::Catalog;
 use nr_catalog::index::PhotoIndex;
 use rayon::prelude::*;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-pub struct Indexer {
+/// Roots waiting for a pass, with the part of each to cover.
+#[derive(Clone)]
+pub struct Queue {
     tx: Sender<u32>,
-    pending: Arc<Mutex<HashSet<u32>>>,
+    pending: Arc<Mutex<HashMap<u32, Scope>>>,
 }
 
-struct Ctx {
-    db: PathBuf,
-    cat: Arc<Mutex<Catalog>>,
-    images: Arc<Images>,
-    events: EventSink,
-    pool: rayon::ThreadPool,
+impl Queue {
+    pub fn queue_scope(&self, root: u32, scope: Scope) {
+        let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        match p.get_mut(&root) {
+            Some(s) => s.add(scope),
+            None => {
+                p.insert(root, scope);
+                let _ = self.tx.send(root);
+            }
+        }
+    }
+}
+
+pub struct Indexer {
+    queue: Queue,
+    watcher: Option<Arc<Watcher>>,
+}
+
+#[derive(Default)]
+pub struct Options {
+    pub threads: usize,
+    /// Where sidecars whose catalog side changed on read are queued for writing.
+    pub xmp: Option<XmpQueue>,
+    /// Watch roots for changes after their first full pass.
+    pub watch: bool,
+}
+
+pub(crate) struct Ctx {
+    pub db: PathBuf,
+    pub cat: Arc<Mutex<Catalog>>,
+    pub images: Arc<Images>,
+    pub events: EventSink,
+    pub pool: rayon::ThreadPool,
+    pub xmp: Option<XmpQueue>,
+    pub watcher: Option<Arc<Watcher>>,
 }
 
 /// Photos read and written per catalog transaction.
-const BATCH: usize = 256;
+pub(crate) const BATCH: usize = 256;
 
 impl Indexer {
     pub fn start(
@@ -41,46 +73,83 @@ impl Indexer {
         events: EventSink,
         threads: usize,
     ) -> Result<Indexer> {
+        let opts = Options {
+            threads,
+            ..Default::default()
+        };
+        Indexer::start_with(cat_dir, cat, images, events, opts)
+    }
+
+    pub fn start_with(
+        cat_dir: &Path,
+        cat: Arc<Mutex<Catalog>>,
+        images: Arc<Images>,
+        events: EventSink,
+        opts: Options,
+    ) -> Result<Indexer> {
         let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(threads.max(1))
+            .num_threads(opts.threads.max(1))
             .thread_name(|i| format!("nr-index-{i}"))
             .start_handler(|_| lower_priority())
             .build()?;
+        let (tx, rx) = channel::<u32>();
+        let queue = Queue {
+            tx,
+            pending: Arc::new(Mutex::new(HashMap::new())),
+        };
+        let watcher = match opts.watch {
+            true => Watcher::start(queue.clone())
+                .inspect_err(|e| tracing::warn!("folder watching is off: {e:#}"))
+                .ok()
+                .map(Arc::new),
+            false => None,
+        };
         let ctx = Ctx {
             db: cat_dir.join("catalog.db"),
             cat,
             images,
             events,
             pool,
+            xmp: opts.xmp,
+            watcher: watcher.clone(),
         };
-        let (tx, rx) = channel::<u32>();
-        let pending = Arc::new(Mutex::new(HashSet::new()));
-        let p = pending.clone();
+        let pending = queue.pending.clone();
         std::thread::Builder::new()
             .name("nr-indexer".into())
             .spawn(move || {
                 for root in rx {
-                    p.lock().unwrap_or_else(|e| e.into_inner()).remove(&root);
+                    let scope = pending
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .remove(&root);
+                    let Some(scope) = scope else { continue };
                     let t = std::time::Instant::now();
-                    if let Err(e) = index_root(&ctx, root) {
+                    if let Err(e) = crate::pass::index_pass(&ctx, root, &scope) {
                         tracing::error!("indexing root {root} failed: {e:#}");
-                        (ctx.events)(job(root, Phase::Done, 0, 0));
+                        if scope == Scope::Full {
+                            (ctx.events)(job(root, Phase::Done, 0, 0));
+                        }
                     }
                     tracing::info!(root, secs = t.elapsed().as_secs_f64(), "root indexed");
                 }
             })?;
-        Ok(Indexer { tx, pending })
+        Ok(Indexer { queue, watcher })
     }
 
-    /// Queues a (re)scan of `root` unless one is already waiting.
+    /// Queues a full (re)scan of `root`.
     pub fn queue(&self, root: u32) {
-        if self
-            .pending
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(root)
-        {
-            let _ = self.tx.send(root);
+        self.queue.queue_scope(root, Scope::Full);
+    }
+
+    /// Queues a rescan of some folders of `root`: relative path and whether recursive.
+    pub fn queue_dirs(&self, root: u32, dirs: BTreeMap<String, bool>) {
+        self.queue.queue_scope(root, Scope::Dirs(dirs));
+    }
+
+    /// Stops watching a root (it was relinked or forgotten); its next full pass re-adds it.
+    pub fn unwatch(&self, root: u32) {
+        if let Some(w) = &self.watcher {
+            w.unwatch(root);
         }
     }
 }
@@ -97,7 +166,7 @@ fn lower_priority() {
 #[cfg(not(target_os = "linux"))]
 fn lower_priority() {}
 
-fn job(root: u32, phase: Phase, done: u64, total: u64) -> Event {
+pub(crate) fn job(root: u32, phase: Phase, done: u64, total: u64) -> Event {
     Event::Job {
         root,
         phase,
@@ -106,80 +175,11 @@ fn job(root: u32, phase: Phase, done: u64, total: u64) -> Event {
     }
 }
 
-fn index_root(ctx: &Ctx, root: u32) -> Result<()> {
-    let emit = |e| (ctx.events)(e);
-    let mut w = Writer::open(&ctx.db, root)?;
-    let root_path = PathBuf::from(&w.root_path);
-    if !root_path.is_dir() {
-        let n = w.photo_ids()?.len() as u64;
-        emit(job(root, Phase::Done, n, n));
-        return Ok(());
-    }
-    let skip: Vec<PathBuf> = {
-        let cat = ctx.cat.lock().unwrap_or_else(|e| e.into_inner());
-        crate::roots::all(&cat)?
-    }
-    .into_iter()
-    .map(|(_, p)| p)
-    .filter(|p| p != &root_path && p.starts_with(&root_path))
-    .collect();
-
-    let mut th = Throttle::new(Duration::from_millis(100));
-    let found = scan::walk(&root_path, &skip, |n| {
-        if th.ready(false) {
-            emit(job(root, Phase::Scan, n as u64, n as u64));
-        }
-    });
-    let n = found.len() as u64;
-    emit(job(root, Phase::Scan, n, n));
-    let diff = scan::diff(found, w.known()?);
-
-    let total = (diff.new.len() + diff.changed.len()) as u64;
-    let mut progress = Progress::new(ctx, root, total);
-    for chunk in diff.new.chunks(BATCH) {
-        let metas = read_metas(ctx, &root_path, chunk.iter());
-        let new: Vec<(Found, Meta)> = chunk.iter().cloned().zip(metas).collect();
-        let written = w.write(&new, &[])?;
-        let mut cat = ctx.cat.lock().unwrap_or_else(|e| e.into_inner());
-        for (id, parent, rel) in &written.folders {
-            cat.index.add_folder(*id, *parent, &w.root_path, rel);
-        }
-        cat.index.append(written.rows);
-        drop(cat);
-        progress.step(chunk.len() as u64, chunk.len() as u64, 0);
-    }
-    let mut reload = false;
-    for chunk in diff.changed.chunks(BATCH) {
-        let metas = read_metas(ctx, &root_path, chunk.iter().map(|(_, f)| f));
-        let changed: Vec<_> = chunk
-            .iter()
-            .cloned()
-            .zip(metas)
-            .map(|((id, f), m)| (id, f, m))
-            .collect();
-        w.write(&[], &changed)?;
-        reload = true;
-        progress.step(chunk.len() as u64, 0, chunk.len() as u64);
-    }
-    if !diff.removed.is_empty() {
-        w.remove(&diff.removed)?;
-        ctx.images.thumbs.remove(&diff.removed)?;
-        reload = true;
-        progress.step(0, 0, diff.removed.len() as u64);
-    }
-    if reload {
-        reload_index(ctx)?;
-    }
-    progress.flush();
-
-    let ids = w.photo_ids()?;
-    thumbs_phase(ctx, root, &ids)?;
-    let n = ids.len() as u64;
-    emit(job(root, Phase::Done, n, n));
-    Ok(())
-}
-
-fn read_metas<'a>(ctx: &Ctx, root: &Path, files: impl Iterator<Item = &'a Found>) -> Vec<Meta> {
+pub(crate) fn read_metas<'a>(
+    ctx: &Ctx,
+    root: &Path,
+    files: impl Iterator<Item = &'a Found>,
+) -> Vec<Meta> {
     let files: Vec<&Found> = files.collect();
     ctx.pool.install(|| {
         files
@@ -200,7 +200,7 @@ fn read_metas<'a>(ctx: &Ctx, root: &Path, files: impl Iterator<Item = &'a Found>
 
 /// Loads a fresh index without holding the catalog lock, then swaps it in,
 /// keeping marks that changed meanwhile.
-fn reload_index(ctx: &Ctx) -> Result<()> {
+pub(crate) fn reload_index(ctx: &Ctx) -> Result<()> {
     let conn = nr_catalog::schema::open(&ctx.db)?;
     let mut fresh = PhotoIndex::load(&conn)?;
     let mut cat = ctx.cat.lock().unwrap_or_else(|e| e.into_inner());
@@ -209,7 +209,7 @@ fn reload_index(ctx: &Ctx) -> Result<()> {
     Ok(())
 }
 
-fn thumbs_phase(ctx: &Ctx, root: u32, ids: &[u32]) -> Result<()> {
+pub(crate) fn thumbs_phase(ctx: &Ctx, root: u32, ids: &[u32], quiet: bool) -> Result<()> {
     let stored = ctx.images.thumbs.versions()?;
     let todo: Vec<_> = ids
         .iter()
@@ -219,7 +219,9 @@ fn thumbs_phase(ctx: &Ctx, root: u32, ids: &[u32]) -> Result<()> {
     let total = todo.len() as u64;
     let done = AtomicU64::new(0);
     let th = Mutex::new(Throttle::new(Duration::from_millis(100)));
-    (ctx.events)(job(root, Phase::Thumbs, 0, total));
+    if !quiet {
+        (ctx.events)(job(root, Phase::Thumbs, 0, total));
+    }
     ctx.pool.install(|| {
         todo.par_iter().for_each(|src| {
             if !ctx.images.has_thumb(src).unwrap_or(false)
@@ -228,10 +230,11 @@ fn thumbs_phase(ctx: &Ctx, root: u32, ids: &[u32]) -> Result<()> {
                 tracing::warn!("thumbnail for {} failed: {e:#}", src.id);
             }
             let d = done.fetch_add(1, Ordering::Relaxed) + 1;
-            if th
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .ready(d == total)
+            if !quiet
+                && th
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .ready(d == total)
             {
                 (ctx.events)(job(root, Phase::Thumbs, d, total));
             }
@@ -241,21 +244,24 @@ fn thumbs_phase(ctx: &Ctx, root: u32, ids: &[u32]) -> Result<()> {
 }
 
 /// Metadata-phase progress, plus the "photos" events telling views to refetch,
-/// sent at most once a second.
-struct Progress<'a> {
+/// sent at most once a second. Folder passes from the watcher send no job events.
+pub(crate) struct Progress<'a> {
     ctx: &'a Ctx,
     root: u32,
     total: u64,
     done: u64,
     added: u64,
     changed: u64,
+    quiet: bool,
     jobs: Throttle,
     photos: Throttle,
 }
 
 impl<'a> Progress<'a> {
-    fn new(ctx: &'a Ctx, root: u32, total: u64) -> Progress<'a> {
-        (ctx.events)(job(root, Phase::Metadata, 0, total));
+    pub fn new(ctx: &'a Ctx, root: u32, total: u64, quiet: bool) -> Progress<'a> {
+        if !quiet {
+            (ctx.events)(job(root, Phase::Metadata, 0, total));
+        }
         Progress {
             ctx,
             root,
@@ -263,16 +269,17 @@ impl<'a> Progress<'a> {
             done: 0,
             added: 0,
             changed: 0,
+            quiet,
             jobs: Throttle::new(Duration::from_millis(100)),
             photos: Throttle::new(Duration::from_secs(1)),
         }
     }
 
-    fn step(&mut self, done: u64, added: u64, changed: u64) {
+    pub fn step(&mut self, done: u64, added: u64, changed: u64) {
         self.done += done;
         self.added += added;
         self.changed += changed;
-        if self.jobs.ready(false) {
+        if !self.quiet && self.jobs.ready(false) {
             (self.ctx.events)(job(self.root, Phase::Metadata, self.done, self.total));
         }
         if self.photos.ready(false) {
@@ -290,8 +297,10 @@ impl<'a> Progress<'a> {
         }
     }
 
-    fn flush(&mut self) {
-        (self.ctx.events)(job(self.root, Phase::Metadata, self.done, self.total));
+    pub fn flush(&mut self) {
+        if !self.quiet {
+            (self.ctx.events)(job(self.root, Phase::Metadata, self.done, self.total));
+        }
         self.send_photos();
     }
 }

@@ -160,21 +160,78 @@ impl Writer {
         Ok(out)
     }
 
-    pub fn remove(&mut self, ids: &[u32]) -> Result<()> {
+    pub fn conn(&self) -> &Connection {
+        &self.conn
+    }
+
+    /// Per photo of the root: whether its file is missing, and the sidecar mtime last synced.
+    pub fn file_state(&self) -> Result<HashMap<u32, (bool, Option<i64>)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT p.id, p.missing, p.xmp_mtime FROM photos p
+             JOIN folders f ON f.id = p.folder_id WHERE f.root_id = ?1",
+        )?;
+        let rows = stmt.query_map([self.root_id], |r| {
+            Ok((r.get(0)?, (r.get::<_, i64>(1)? != 0, r.get(2)?)))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn set_missing(&mut self, ids: &[u32], missing: bool) -> Result<()> {
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         for id in ids {
-            tx.prepare_cached("DELETE FROM photos WHERE id = ?1")?
-                .execute([id])?;
+            tx.prepare_cached("UPDATE photos SET missing = ?2 WHERE id = ?1")?
+                .execute(params![id, missing as i64])?;
         }
         tx.commit()?;
         Ok(())
     }
+
+    /// Missing photos anywhere in the catalog by (file name, size, capture time).
+    pub fn missing_candidates(&self) -> Result<HashMap<(String, u64, i64), u32>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, file_name, file_size, capture_time, file_mtime FROM photos
+             WHERE missing = 1 AND synthetic = 0 ORDER BY id DESC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let time: Option<i64> = r.get(3)?;
+            let key = (
+                r.get(1)?,
+                r.get::<_, i64>(2)? as u64,
+                time.unwrap_or(r.get(4)?),
+            );
+            Ok((key, r.get(0)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Points missing photos at files found elsewhere, keeping everything else on the row.
+    /// Returns each photo's new folder; new folders are listed in `out`.
+    pub fn reattach(
+        &mut self,
+        moved: &[(u32, Found)],
+        out: &mut Written,
+    ) -> Result<Vec<(u32, u32)>> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut placed = Vec::new();
+        for (id, f) in moved {
+            let folder = ensure_folder(&tx, &mut self.folders, self.root_id, &f.rel_dir, out)?;
+            tx.prepare_cached(
+                "UPDATE photos SET folder_id = ?2, file_mtime = ?3, missing = 0 WHERE id = ?1",
+            )?
+            .execute(params![id, folder, f.mtime])?;
+            placed.push((*id, folder));
+        }
+        tx.commit()?;
+        Ok(placed)
+    }
 }
 
 /// The folder row for `rel`, creating it and any missing ancestors.
-fn ensure_folder(
+pub(crate) fn ensure_folder(
     tx: &Transaction,
     known: &mut HashMap<String, u32>,
     root: u32,

@@ -93,6 +93,14 @@ ALTER TABLE photos ADD COLUMN stack_id INTEGER REFERENCES stacks(id);
 ALTER TABLE photos ADD COLUMN missing INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE photos ADD COLUMN xmp_mtime INTEGER;
 "#,
+    // Files: sidecar sync state. Goes after the org entry (migration 4) at merge.
+    r#"
+ALTER TABLE photos ADD COLUMN xmp_state INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE photos ADD COLUMN xmp_base TEXT;
+ALTER TABLE photos ADD COLUMN xmp_dirty INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX photos_xmp_dirty ON photos(id) WHERE xmp_dirty = 1;
+CREATE INDEX photos_missing ON photos(id) WHERE missing = 1;
+"#,
 ];
 
 pub fn open(path: &std::path::Path) -> Result<Connection> {

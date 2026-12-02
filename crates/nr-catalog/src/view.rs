@@ -12,6 +12,8 @@ pub struct Filter {
     pub recursive: Option<bool>,
     /// Case-insensitive substring of the file name, folder path or camera.
     pub text: Option<String>,
+    /// Only photos whose file is missing (true) or present (false).
+    pub missing: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -93,6 +95,8 @@ pub fn run(ix: &PhotoIndex, spec: &ViewSpec) -> View {
             && flag_ok[m.flag() as usize]
             && label_ok & (1 << m.label()) != 0
             && folders.as_ref().is_none_or(|s| s.contains(&ix.folder[r]))
+            && f.missing
+                .is_none_or(|m| ix.missing.contains(&ix.ids[r]) == m)
     };
 
     let mut rows: Vec<u32> = match spec.sort {
