@@ -222,3 +222,28 @@ fn reload_carries_keywords_and_sidecar_import() {
     assert!(cat.undo().unwrap().is_some_and(|u| u.kind() == "keywords"));
     assert_eq!(ids(&cat, kw(&[late], false)), [5], "import is not undone");
 }
+
+#[test]
+fn sidecar_keywords_may_hold_slashes_and_blank_levels() {
+    let (_d, mut cat) = crate::tests::fixture();
+    let paths = vec![
+        vec!["music".to_string(), "AC/DC".to_string()],
+        vec![" ".to_string(), "f/2.8".to_string()],
+        vec!["".to_string()],
+    ];
+    assert!(cat.replace_photo_keywords(1, &paths).unwrap());
+    let mut got: Vec<String> = cat
+        .photo(1)
+        .unwrap()
+        .unwrap()
+        .keywords
+        .iter()
+        .map(|k| k.path.clone())
+        .collect();
+    got.sort();
+    assert_eq!(got, ["f/2.8", "music/AC/DC"]);
+    assert!(
+        cat.create_keyword("a/b/").is_err(),
+        "typed paths still reject blank levels"
+    );
+}

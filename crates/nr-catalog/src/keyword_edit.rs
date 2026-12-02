@@ -61,11 +61,15 @@ impl Catalog {
         self.ensure_keyword(&names)
     }
 
-    /// The keyword at the end of `names` (top level first), creating missing levels.
+    /// The keyword at the end of `names` (top level first), creating missing levels. Levels
+    /// arrive already split, so a name may hold a `/` (sidecars carry names like "AC/DC").
     pub fn ensure_keyword(&mut self, names: &[&str]) -> Result<u32> {
         let mut parent = None;
         for &name in names {
-            let name = check_name(name)?;
+            let name = name.trim();
+            if name.is_empty() {
+                return Err(invalid("keyword name is empty"));
+            }
             let id = match self.index.keywords.find(parent, name) {
                 Some(id) => id,
                 None => {
@@ -217,8 +221,15 @@ impl Catalog {
     pub fn replace_photo_keywords(&mut self, id: u32, paths: &[Vec<String>]) -> Result<bool> {
         let mut set = Vec::with_capacity(paths.len());
         for p in paths {
-            let names: Vec<&str> = p.iter().map(String::as_str).collect();
-            set.push(self.ensure_keyword(&names)?);
+            // Blank levels from other apps are skipped rather than failing the whole import.
+            let names: Vec<&str> = p
+                .iter()
+                .map(|n| n.trim())
+                .filter(|n| !n.is_empty())
+                .collect();
+            if !names.is_empty() {
+                set.push(self.ensure_keyword(&names)?);
+            }
         }
         set.sort_unstable();
         set.dedup();
