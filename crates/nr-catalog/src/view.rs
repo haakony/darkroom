@@ -21,6 +21,10 @@ pub struct Filter {
     pub collapse_stacks: bool,
     /// Only photos whose file is missing (true) or present (false).
     pub missing: Option<bool>,
+    /// Only located photos inside west, south, east, north; west > east crosses 180°.
+    pub bbox: Option<[f64; 4]>,
+    /// Only photos with (true) or without (false) a location.
+    pub has_gps: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -142,7 +146,11 @@ pub fn run(ix: &PhotoIndex, spec: &ViewSpec) -> View {
 }
 
 /// Whether a row passes `f`; `depth` counts smart albums nested inside each other.
-fn keeper<'a>(ix: &'a PhotoIndex, f: &'a Filter, depth: u8) -> impl Fn(u32) -> bool + 'a {
+pub(crate) fn keeper<'a>(
+    ix: &'a PhotoIndex,
+    f: &'a Filter,
+    depth: u8,
+) -> impl Fn(u32) -> bool + 'a {
     let folders = f.folder.map(|root| {
         if f.recursive.unwrap_or(true) {
             ix.subtree(root)
@@ -166,9 +174,11 @@ fn keeper<'a>(ix: &'a PhotoIndex, f: &'a Filter, depth: u8) -> impl Fn(u32) -> b
         .map(|t| {
             let mut hit = ix.text.matches(t, &ix.folder);
             ix.keywords.text_hits(t, &mut hit);
+            ix.geo.text_hits(t, &mut hit);
             hit
         });
     let org = crate::org::mask(ix, f, depth);
+    let geo = crate::geo::GeoTest::new(f);
     move |row: u32| {
         let r = row as usize;
         let m = ix.marks[r];
@@ -180,6 +190,7 @@ fn keeper<'a>(ix: &'a PhotoIndex, f: &'a Filter, depth: u8) -> impl Fn(u32) -> b
             && org.as_ref().is_none_or(|o| o[r])
             && f.missing
                 .is_none_or(|m| ix.missing.contains(&ix.ids[r]) == m)
+            && geo.as_ref().is_none_or(|g| g.pass(&ix.geo, r))
     }
 }
 

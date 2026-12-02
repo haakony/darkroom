@@ -117,6 +117,21 @@ ALTER TABLE photos ADD COLUMN xmp_dirty INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX photos_xmp_dirty ON photos(id) WHERE xmp_dirty = 1;
 CREATE INDEX photos_missing ON photos(id) WHERE missing = 1;
 "#,
+    // 6 (geo): place names; a changed location clears its place until it is looked up again.
+    r#"
+ALTER TABLE photos ADD COLUMN place_city TEXT;
+ALTER TABLE photos ADD COLUMN place_admin1 TEXT;
+ALTER TABLE photos ADD COLUMN place_country TEXT;
+ALTER TABLE photos ADD COLUMN place_cc TEXT;
+CREATE INDEX photos_place_todo ON photos(id)
+    WHERE gps_lat IS NOT NULL AND gps_lon IS NOT NULL AND place_cc IS NULL;
+CREATE TRIGGER photos_gps_moved AFTER UPDATE OF gps_lat, gps_lon ON photos
+    WHEN OLD.gps_lat IS NOT NEW.gps_lat OR OLD.gps_lon IS NOT NEW.gps_lon
+BEGIN
+    UPDATE photos SET place_city = NULL, place_admin1 = NULL, place_country = NULL,
+        place_cc = NULL WHERE id = NEW.id;
+END;
+"#,
 ];
 
 pub fn open(path: &std::path::Path) -> Result<Connection> {

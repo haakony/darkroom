@@ -111,6 +111,7 @@ pub(crate) fn index_pass(ctx: &Ctx, root: u32, scope: &Scope) -> Result<()> {
         touched.extend(written.rows.iter().map(|r| r.id));
         touched.extend(placed.iter().map(|p| p.0));
         apply_written(ctx, &w, written, &placed);
+        nr_catalog::geo_edit::fill_places(&ctx.cat)?;
         let mut cat = ctx.cat.lock().unwrap_or_else(|e| e.into_inner());
         for (id, paths) in keywords {
             xmpdb::replace_keywords(&mut cat, id, &paths)?;
@@ -137,6 +138,7 @@ pub(crate) fn index_pass(ctx: &Ctx, root: u32, scope: &Scope) -> Result<()> {
     progress.step(0, 0, synced);
     if reload {
         reload_index(ctx)?;
+        nr_catalog::geo_edit::fill_places(&ctx.cat)?;
     }
     progress.flush();
 

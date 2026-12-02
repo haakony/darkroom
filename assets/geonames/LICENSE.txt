@@ -1,0 +1,17 @@
+cities5000.tsv.gz: place names derived from GeoNames (https://www.geonames.org/)
+
+Source files, downloaded 2026-12-02 from https://download.geonames.org/export/dump/:
+  cities5000.zip        sha256 4dda62ba92917347fedac9525363c17eb77904b9fbad5cf4c29be332b6aa130b
+  admin1CodesASCII.txt  sha256 2e4867f5397acb056ea26377601b57af37cb4c81399770225018e9e439e91ad3
+  countryInfo.txt       sha256 79f8f59ea01cbb40438bf1856dd6c2ff201f03f8fc72d0530b2646aaf603ef04
+
+Changes: kept each city's name, coordinates (rounded to 4 decimals), country code and
+first-level division; dropped neighbourhoods and historical or abandoned places; joined
+country and first-level division names. Rebuild with tools/fetch-geonames.sh.
+
+The GeoNames data is licensed under the Creative Commons Attribution 4.0 License,
+https://creativecommons.org/licenses/by/4.0/ . The data is provided "as is" without
+warranty or any representation of accuracy, timeliness or completeness.
+
+Attribution to show in the app (for example in About or beside place names):
+  Place names: GeoNames (geonames.org), CC BY 4.0

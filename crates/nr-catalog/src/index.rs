@@ -82,6 +82,7 @@ pub struct PhotoIndex {
     pub stacks: crate::stacks::StackIndex,
     /// Ids of photos whose file is gone (kept with their marks until forgotten).
     pub missing: HashSet<u32>,
+    pub geo: crate::geo::GeoCols,
 }
 
 /// A photo to add to a loaded index without reloading it.
@@ -154,6 +155,7 @@ impl PhotoIndex {
             .collect();
         ix.build_orders();
         crate::org::load(&mut ix, conn)?;
+        crate::geo::load(&mut ix, conn)?;
         Ok(ix)
     }
 
@@ -197,6 +199,7 @@ impl PhotoIndex {
             self.aspect.push(r.aspect);
             self.text.push(&r.name, r.camera.as_deref());
         }
+        self.geo.grow(self.ids.len());
         let new: Vec<u32> = (first..self.ids.len() as u32).collect();
         if new.is_empty() {
             return;

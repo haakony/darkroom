@@ -133,6 +133,7 @@ fn indexes_a_root_then_picks_up_changes() {
     assert_eq!(view_ids(&r.cat, Some(".png")).len(), 1);
     let listed = roots::list(&r.cat.lock().unwrap()).unwrap();
     assert_eq!(listed[0].photos, 4);
+    assert_eq!(view_ids(&r.cat, Some("new south wales")).len(), 1);
 
     let a_id = view_ids(&r.cat, Some("a.jpg"))[0];
     let info = r.cat.lock().unwrap().photo(a_id).unwrap().unwrap();
@@ -140,6 +141,7 @@ fn indexes_a_root_then_picks_up_changes() {
         (info.width, info.height, info.iso),
         (Some(30), Some(60), Some(400))
     );
+    assert_eq!(info.place.map(|p| p.cc).as_deref(), Some("AU"));
     let src = r.images.source(a_id).unwrap().unwrap();
     let thumb = r.images.thumb(&src).unwrap().unwrap();
     let img = image::load_from_memory(&thumb).unwrap();

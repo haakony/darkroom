@@ -1,12 +1,15 @@
 mod api;
 mod auth;
 mod files;
+mod geo;
 mod live;
 mod organise;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_files;
+#[cfg(test)]
+mod tests_geo;
 #[cfg(test)]
 mod tests_organise;
 mod thumbs;
@@ -151,6 +154,7 @@ async fn main() -> Result<()> {
     tracing::info!(photos = cat.index.ids.len(), port, "catalog open");
     let state = AppState::new(&args.catalog, cat, token, port)?;
     state.rescan_all()?;
+    geo::start_backfill(&state);
     let app = api::router(state.clone(), args.ui);
     // The Electron shell waits for this exact line on stdout.
     println!("NR_CORE_READY {}", serde_json::json!({ "port": port }));
