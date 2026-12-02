@@ -84,10 +84,10 @@ async function main() {
 
   if (bench) win.webContents.setFrameRate(60);
   await session.defaultSession.cookies.set({ url: origin, name: "nr_token", value: token, httpOnly: true, sameSite: "strict" });
-  await win.loadURL(`${origin}/`);
+  await win.loadURL(`${origin}/${process.env.NR_SHOT_HASH ?? ""}`);
   if (shot) {
     await win.webContents.executeJavaScript(
-      "new Promise(r => { const t = setInterval(() => document.querySelector('.cell img')?.complete && (clearInterval(t), setTimeout(r, 1500)), 100); })",
+      "new Promise(r => { const s = Date.now(); const t = setInterval(() => (document.querySelector('img')?.complete || Date.now() - s > 10000) && (clearInterval(t), setTimeout(r, 1500)), 100); })",
     );
     // NR_SHOT_JS runs in the page before the capture, e.g. to open a view or press keys.
     if (process.env.NR_SHOT_JS) {
