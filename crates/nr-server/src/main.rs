@@ -134,6 +134,17 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
+/// Stops on Ctrl-C, or on SIGTERM, which is what the Electron shell sends on quit.
 async fn shutdown() {
+    #[cfg(unix)]
+    {
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("SIGTERM handler");
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = term.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
     let _ = tokio::signal::ctrl_c().await;
 }

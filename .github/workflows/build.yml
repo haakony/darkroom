@@ -16,6 +16,18 @@ jobs:
       - name: Rust toolchain (from rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+      - name: libheif (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libheif-dev pkg-config
+      - name: libheif (macOS)
+        if: runner.os == 'macOS'
+        run: brew install libheif pkg-config
+      - name: libheif (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          vcpkg install libheif:x64-windows-static-md
+          echo "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" >> $env:GITHUB_ENV
       - name: Core tests
         run: cargo test --workspace --locked
       - name: Core release build

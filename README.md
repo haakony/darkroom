@@ -9,6 +9,10 @@ A photo library and light editor for Windows, macOS and Linux, built for librari
 
 ## Development
 
+HEIC support links libheif: `libheif-dev` and `pkg-config` on Linux (`dnf install libheif-devel` on Fedora),
+`brew install libheif pkg-config` on macOS, vcpkg `libheif` with `VCPKG_ROOT` set on Windows.
+Build with `--no-default-features` on `nr-index` to leave HEIC out.
+
 ```bash
 cargo build --release -p nr-server -p gen-catalog
 ./target/release/gen-catalog make /tmp/nr-1m 1000000
@@ -29,3 +33,6 @@ Desktop shell: `NR_CATALOG=/tmp/nr-1m npm --prefix app start`.
 Scroll benchmark (offscreen, prints frame times): `NR_BENCH=1 NR_CATALOG=/tmp/nr-1m npm --prefix app start`.
 
 Tests: `cargo test --workspace` and `npm --prefix app test`.
+
+Real photos: add a folder from the app's left panel (it is only read, never changed), or
+`curl -H 'x-nr-token: devtoken' -H 'content-type: application/json' -d '{"path":"/home/me/Pictures"}' http://127.0.0.1:47100/api/roots`.
