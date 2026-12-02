@@ -12,7 +12,7 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      "/api": { target: core, changeOrigin: true, headers: { "x-nr-token": token } },
+      "/api": { target: core, changeOrigin: true, ws: true, headers: { "x-nr-token": token } },
     },
   },
   test: { include: ["src/**/*.test.ts"] },
