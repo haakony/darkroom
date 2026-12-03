@@ -346,13 +346,16 @@ export interface ImportSummary {
   dry_run: boolean;
   catalog: string;
   version: string;
-  roots: { lr_path: string; path: string; on_disk: boolean; id: number | null; status: "reused" | "added" | "new" }[];
+  roots: { lr_path: string; path: string; on_disk: boolean; id: number | null; status: "reused" | "added" | "new" | "unused" }[];
   files: {
     images: number;
     masters: number;
     matched: number;
+    elsewhere: number;
+    copies: number;
     to_index: number;
     missing: number;
+    left_out: number;
     unsupported: number;
     not_indexed: number;
     unmapped: { path: string; reason: string }[];
@@ -368,8 +371,8 @@ export interface ImportSummary {
 }
 
 /** Starts a Lightroom catalog import; throws the core's plain message when it refuses the file. */
-export async function startImport(path: string, dryRun: boolean): Promise<number> {
-  const r = await fetch("/api/import/lrcat", json({ path, dry_run: dryRun }));
+export async function startImport(path: string, dryRun: boolean, keepMissing = true): Promise<number> {
+  const r = await fetch("/api/import/lrcat", json({ path, dry_run: dryRun, keep_missing: keepMissing }));
   if (!r.ok) throw new Error((await r.text()) || `${r.status}`);
   return (await r.json()).job;
 }

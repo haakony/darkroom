@@ -35,7 +35,8 @@ pub struct RootOut {
     pub on_disk: bool,
     /// Our root's id; `None` in a dry run for a root not added yet.
     pub id: Option<u32>,
-    /// "reused", "added", or "new" (dry run).
+    /// "reused", "added", "new" (dry run, or not added yet), or "unused": not on disk and
+    /// not needed, its images matched elsewhere or left out.
     pub status: &'static str,
 }
 
@@ -45,18 +46,24 @@ pub struct Files {
     pub images: u64,
     /// Images with their own file (not virtual copies).
     pub masters: u64,
-    /// Found among our photos.
+    /// Found among our photos (by path or, see `elsewhere`, by name and time).
     pub matched: u64,
+    /// Of `matched`: not at Lightroom's path, found by file name and capture time.
+    pub elsewhere: u64,
+    /// Further copies of those shots (the same file in another folder), given the same marks.
+    pub copies: u64,
     /// On disk but not indexed yet (dry run only).
     pub to_index: u64,
     /// Not on disk: kept as missing photos (with their marks, keywords and albums).
     pub missing: u64,
+    /// Found nowhere and left out, when missing photos are not kept.
+    pub left_out: u64,
     /// Formats we cannot show (videos, PSD...), left out.
     pub unsupported: u64,
     /// On disk but not found among our photos after indexing.
     pub not_indexed: u64,
     /// Files not matched to a present photo, with why: "missing", "unsupported",
-    /// "not indexed" or "no folder".
+    /// "not indexed", "no folder" or "not found" (left out).
     pub unmapped: Vec<Unmapped>,
 }
 

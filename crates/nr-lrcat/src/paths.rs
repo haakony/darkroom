@@ -56,6 +56,9 @@ pub fn image_path(img: &LrImage, roots: &HashMap<i64, PathBuf>) -> Option<PathBu
 pub struct Ours {
     pub photos: HashMap<String, u32>,
     pub folders: Vec<(u32, String)>,
+    /// Present photos by lower-case file name and capture time, with their path keys, for
+    /// files Lightroom knew at another path (another computer, a renamed share).
+    pub shots: HashMap<(String, i64), Vec<(u32, String)>>,
 }
 
 pub fn ours(cat: &Catalog, fold: bool) -> Result<Ours> {
@@ -81,24 +84,53 @@ pub fn ours(cat: &Catalog, fold: bool) -> Result<Ours> {
         folders.push((id, key(&p.to_string_lossy(), fold)));
         dirs.insert(id, p);
     }
-    let mut photos = HashMap::new();
+    let (mut photos, mut shots) = (HashMap::new(), HashMap::<_, Vec<_>>::new());
     let mut stmt = cat.conn.prepare(
-        "SELECT id, folder_id, file_name FROM photos WHERE synthetic = 0 AND master_id IS NULL",
+        "SELECT id, folder_id, file_name, capture_time, missing FROM photos
+         WHERE synthetic = 0 AND master_id IS NULL ORDER BY id",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok((
             r.get::<_, u32>(0)?,
             r.get::<_, u32>(1)?,
             r.get::<_, String>(2)?,
+            r.get::<_, Option<i64>>(3)?,
+            r.get::<_, bool>(4)?,
         ))
     })?;
     for row in rows {
-        let (id, folder, name) = row?;
-        if let Some(d) = dirs.get(&folder) {
-            photos.insert(key(&d.join(name).to_string_lossy(), fold), id);
+        let (id, folder, name, time, missing) = row?;
+        let Some(d) = dirs.get(&folder) else { continue };
+        let k = key(&d.join(&name).to_string_lossy(), fold);
+        if let (Some(t), false) = (time, missing) {
+            shots
+                .entry((name.to_lowercase(), t))
+                .or_default()
+                .push((id, k.clone()));
         }
+        photos.insert(k, id);
     }
-    Ok(Ours { photos, folders })
+    Ok(Ours {
+        photos,
+        folders,
+        shots,
+    })
+}
+
+/// Our present photos with the image's file name and capture time; first the one whose
+/// folders end most like Lightroom's `path` (D:/Pics/2019/a.jpg and /mnt/Pics/2019/a.jpg).
+pub fn same_shot(ours: &Ours, img: &LrImage, path: &Path) -> Option<Vec<u32>> {
+    let t = img.capture_time.as_deref().and_then(crate::time::capture)?;
+    let found = ours.shots.get(&(img.file_name.to_lowercase(), t))?;
+    let theirs = key(&path.to_string_lossy(), true);
+    let alike = |k: &str| {
+        let k = k.to_lowercase();
+        let pairs = k.rsplit('/').zip(theirs.rsplit('/'));
+        pairs.take_while(|(a, b)| a == b).count()
+    };
+    let mut ranked: Vec<_> = found.iter().map(|(id, k)| (alike(k), *id)).collect();
+    ranked.sort_by_key(|&(n, id)| (std::cmp::Reverse(n), id));
+    Some(ranked.into_iter().map(|(_, id)| id).collect())
 }
 
 /// Where each Lightroom root folder is, and whether it is on disk.

@@ -27,4 +27,6 @@ pub use summary::Summary;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_elsewhere;
+#[cfg(test)]
 mod tests_smart;

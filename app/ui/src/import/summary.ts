@@ -71,8 +71,15 @@ export function summarySections(s: ImportSummary): Section[] {
     rows: s.roots.map((r) => ({
       label: shortPath(r.path || r.lr_path),
       full: r.path || r.lr_path,
-      value: !r.on_disk ? "not found on this computer" : r.status === "reused" ? "already in the library" : will("will be added", "added"),
-      warn: !r.on_disk,
+      value:
+        r.status === "unused"
+          ? "not found on this computer (not needed)"
+          : !r.on_disk
+            ? "not found on this computer"
+            : r.status === "reused"
+              ? "already in the library"
+              : will("will be added", "added"),
+      warn: !r.on_disk && r.status !== "unused",
     })),
   });
   out.push({
@@ -80,8 +87,11 @@ export function summarySections(s: ImportSummary): Section[] {
     rows: [
       { label: "In the catalog", value: `${n(f.images)} (${n(f.masters)} files)` },
       { label: "Matched to library photos", value: n(f.matched) },
+      ...(f.elsewhere ? [{ label: "Of these, found elsewhere by file name and capture time", value: n(f.elsewhere) }] : []),
+      ...(f.copies ? [{ label: "Extra copies of those photos (get the same marks)", value: n(f.copies) }] : []),
       ...(dry && f.to_index ? [{ label: "To index first", value: n(f.to_index) }] : []),
       ...(f.missing ? [{ label: "Missing on disk (kept as missing photos)", value: n(f.missing), warn: true }] : []),
+      ...(f.left_out ? [{ label: "Not found anywhere (left out)", value: n(f.left_out), warn: true }] : []),
       ...(f.unsupported ? [{ label: "Formats we can't show (left out)", value: n(f.unsupported), warn: true }] : []),
       ...(f.not_indexed ? [{ label: "On disk but not indexed", value: n(f.not_indexed), warn: true }] : []),
     ],

@@ -15,8 +15,11 @@ function summary(dry: boolean): ImportSummary {
       images: 1200,
       masters: 1180,
       matched: 1000,
+      elsewhere: 0,
+      copies: 0,
       to_index: 100,
       missing: 60,
+      left_out: 0,
       unsupported: 20,
       not_indexed: 0,
       unmapped: [
@@ -76,6 +79,17 @@ describe("import summary", () => {
     ]);
     const bare = { ...s, unknown_labels: [], smart_skipped: [], other_collections: [], virtual_copies: { ...s.virtual_copies, count: 0, names: [] } };
     expect(summarySections(bare).map((x) => x.title)).toEqual(["Folders", "Photos", "Ratings, flags and labels", "Keywords", "Collections", "Stacks"]);
+  });
+
+  it("shows photos found by name and time, and folders no longer needed", () => {
+    const s = summary(true);
+    s.roots[1].status = "unused";
+    s.files = { ...s.files, elsewhere: 450, copies: 9, missing: 0, left_out: 30 };
+    expect(section(s, "Folders").rows[1]).toMatchObject({ value: "not found on this computer (not needed)", warn: false });
+    const rows = section(s, "Photos").rows;
+    expect(rows.find((r) => r.label.startsWith("Of these, found elsewhere"))?.value).toBe("450");
+    expect(rows.find((r) => r.label.startsWith("Extra copies"))?.value).toBe("9");
+    expect(rows.find((r) => r.warn)).toEqual({ label: "Not found anywhere (left out)", value: "30", warn: true });
   });
 
   it("shortens long folder paths from the start", () => {

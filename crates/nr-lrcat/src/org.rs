@@ -110,6 +110,9 @@ impl Importer<'_> {
         for (image, kw) in &lr.image_keywords {
             match (self.photo(*image), ours.get(kw)) {
                 (Some(Target::Photo(p)), Some(Some(k))) => {
+                    for &also in self.also.get(image).into_iter().flatten() {
+                        per_photo.entry(also).or_default().insert(*k);
+                    }
                     per_photo.entry(p).or_default().insert(*k);
                 }
                 // Dry run: a keyword still to be made, or a photo still to be indexed.

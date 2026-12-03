@@ -1,5 +1,5 @@
-//! Lightroom catalog import: `POST /api/import/lrcat {path, dry_run?}` starts a job and
-//! answers `{job}`; `GET /api/import/lrcat/{job}` reports its progress and summary.
+//! Lightroom catalog import: `POST /api/import/lrcat {path, dry_run?, keep_missing?}` starts
+//! a job and answers `{job}`; `GET /api/import/lrcat/{job}` reports its progress and summary.
 
 use crate::AppState;
 use crate::api::ApiError;
@@ -53,6 +53,13 @@ struct StartIn {
     path: String,
     #[serde(default)]
     dry_run: bool,
+    /// Keep images found nowhere as missing photos; on unless turned off.
+    #[serde(default = "yes")]
+    keep_missing: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Checks that the file is a catalog we can read (400 with a plain message if not),
@@ -81,7 +88,7 @@ async fn start(State(st): St, Json(b): Json<StartIn>) -> Result<Response, ApiErr
     std::thread::Builder::new()
         .name(format!("nr-lrcat-{id}"))
         .spawn(move || {
-            let out = run(&st, id, &path, b.dry_run);
+            let out = run(&st, id, &path, b.dry_run, b.keep_missing);
             let mut j = jobs();
             let Some(job) = j.get_mut(&id) else { return };
             match out {
@@ -121,10 +128,17 @@ fn progress(st: &AppState, id: u32, phase: &'static str, done: u64, total: u64) 
     }
 }
 
-fn run(st: &AppState, id: u32, path: &std::path::Path, dry: bool) -> anyhow::Result<Summary> {
+fn run(
+    st: &AppState,
+    id: u32,
+    path: &std::path::Path,
+    dry: bool,
+    keep_missing: bool,
+) -> anyhow::Result<Summary> {
     progress(st, id, "read", 0, 1);
     let lr = nr_lrcat::read(path)?;
     let mut imp = Importer::new(&lr, dry);
+    imp.keep_missing = keep_missing;
     progress(st, id, "roots", 0, lr.roots.len() as u64);
     let lock = || st.cat.lock().unwrap_or_else(|e| e.into_inner());
     let index = imp.roots(&mut lock())?;

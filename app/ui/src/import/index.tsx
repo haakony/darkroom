@@ -46,6 +46,7 @@ type Step = "path" | "preview" | "result";
 /** Lightroom Classic catalog import: a dry run with its summary first, then the import. */
 export function ImportDialog({ onClose }: { onClose: () => void }) {
   const [path, setPath] = useState("");
+  const [keepMissing, setKeepMissing] = useState(true);
   const [step, setStep] = useState<Step>("path");
   const [job, setJob] = useState<number | null>(null);
   const [done, setDone] = useState<ImportJob | null>(null);
@@ -60,7 +61,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
 
   const start = (dry: boolean) => {
     setErr("");
-    startImport(path.trim(), dry).then(setJob, (e) => setErr(String((e as Error).message ?? e)));
+    startImport(path.trim(), dry, keepMissing).then(setJob, (e) => setErr(String((e as Error).message ?? e)));
   };
   const pick = () => window.nr?.pickFile?.().then((p) => p && (setPath(p), setStep("path"), setDone(null)));
   const summary = done?.summary;
@@ -85,10 +86,22 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
           )}
         </div>
       )}
+      {step !== "result" && (
+        <label className="modal-row im-keep">
+          <input
+            type="checkbox"
+            checked={keepMissing}
+            disabled={busy}
+            onChange={(e) => (setKeepMissing(e.target.checked), setStep("path"), setDone(null))}
+          />
+          Keep photos that can't be found as missing photos
+        </label>
+      )}
       {step === "path" && !busy && (
         <div className="modal-body dim">
           Reads ratings, flags, colour labels, keywords, collections and stacks from a Lightroom Classic catalog. Photos stay where they are; the catalog file
-          is only read. Preview shows what would change before anything does.
+          is only read. Photos Lightroom knew at another path, such as on another computer, are found by file name and capture time. Preview shows what
+          would change before anything does.
         </div>
       )}
       {busy && running && (

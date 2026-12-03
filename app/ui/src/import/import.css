@@ -16,3 +16,5 @@ details[open].im-section > summary.im-title { margin-bottom: 6px; }
 .im-items.mono { font-family: ui-monospace, monospace; font-size: 11px; }
 .im-reason { margin-top: 4px; text-transform: capitalize; }
 .im-foot { font-size: 11px; }
+.modal .im-keep { align-items: center; gap: 8px; cursor: pointer; }
+.modal .im-keep input { flex: none; width: auto; margin: 0; }
