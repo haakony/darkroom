@@ -104,7 +104,8 @@ fn missing_files_keep_their_rows_and_moves_reattach() {
     r.index();
     let info = r.info(id);
     assert!(!info.missing);
-    assert!(info.path.ends_with("moved here/a.jpg"), "{}", info.path);
+    let moved = std::path::Path::new(&info.path);
+    assert!(moved.ends_with("moved here/a.jpg"), "{}", info.path);
     assert_eq!(info.rating, 5);
     assert_eq!(r.keywords(id), ["trips|Oslo"]);
     assert_eq!(r.ids("", None).len(), 2);
