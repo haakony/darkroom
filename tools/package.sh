@@ -35,7 +35,7 @@ if [[ $os == mac ]]; then
   # Homebrew's libheif and its dependencies go into resources/lib with @executable_path ids.
   if otool -L "$stage/$exe" | grep -qE '/(opt/homebrew|usr/local)/'; then
     command -v dylibbundler >/dev/null || { echo "brew install dylibbundler: nr-core links Homebrew libraries" >&2; exit 1; }
-    dylibbundler -of -b -x "$stage/$exe" -d "$stage/lib" -p @executable_path/lib/
+    dylibbundler -of -cd -b -x "$stage/$exe" -d "$stage/lib" -p @executable_path/lib/
   fi
 fi
 
