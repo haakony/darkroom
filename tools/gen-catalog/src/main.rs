@@ -1,9 +1,10 @@
 //! Builds synthetic catalogs for scale tests and times views against them.
-//! Usage: `gen-catalog make <dir> [count]`, `gen-catalog org|geo|bench <dir>`.
+//! Usage: `gen-catalog make <dir> [count]`, `gen-catalog org|geo|people|bench <dir>`.
 
 mod filters;
 mod geo;
 mod org;
+mod people;
 
 use anyhow::{Context, Result, bail};
 use nr_catalog::{Catalog, MarkChange, index::Flag, view};
@@ -23,8 +24,9 @@ fn main() -> Result<()> {
         ["make", dir, n] => make(Path::new(dir), n.parse().context("count")?),
         ["org", dir] => org::make(&mut Catalog::open(Path::new(dir))?),
         ["geo", dir] => geo::make(Catalog::open(Path::new(dir))?).map(drop),
+        ["people", dir] => people::make(&mut Catalog::open(Path::new(dir))?),
         ["bench", dir] => bench(Path::new(dir)),
-        _ => bail!("usage: gen-catalog make|org|geo|bench <dir> [count]"),
+        _ => bail!("usage: gen-catalog make|org|geo|people|bench <dir> [count]"),
     }
 }
 
@@ -242,6 +244,7 @@ fn bench(dir: &Path) -> Result<()> {
     org::bench(&mut cat, time_view)?;
     geo::bench(&cat, time_view);
     filters::bench(&cat, time_view);
+    people::bench(&mut cat, time_view)?;
     let ids: Vec<u32> = cat.index.ids.iter().copied().take(1000).collect();
     let t = Instant::now();
     cat.set_marks(

@@ -1,4 +1,4 @@
-//! One undo history for marks, keywords, album membership, locations and edits (`ops`).
+//! One undo history for marks, keywords, album membership, locations, edits and people (`ops`).
 
 use crate::geo_edit::{self, GpsChanged};
 use crate::index::Marks;
@@ -23,6 +23,8 @@ pub enum Undone {
     Gps(GpsChanged),
     /// `[id, edit_ver]` of photos whose edit document changed.
     Edit(edits::EditsChanged),
+    /// `{person, people, photos}`, as the people routes.
+    People(crate::people::PeopleChanged),
 }
 
 impl Undone {
@@ -33,6 +35,7 @@ impl Undone {
             Undone::Album(_) => "album",
             Undone::Gps(_) => "gps",
             Undone::Edit(_) => "edit",
+            Undone::People(_) => "people",
         }
     }
 }
@@ -53,6 +56,7 @@ enum Plan {
     Album(u32, Vec<(u32, Option<f64>)>),
     Gps(GpsChanged),
     Edit(edits::EditsChanged),
+    People(crate::people::PeopleChanged),
 }
 
 impl Catalog {
@@ -71,10 +75,10 @@ impl Catalog {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let sql = if undo {
-            "SELECT id, kind, payload FROM ops WHERE kind IN ('marks', 'keywords', 'album', 'gps', 'edit')
+            "SELECT id, kind, payload FROM ops WHERE kind IN ('marks', 'keywords', 'album', 'gps', 'edit', 'people')
              AND undone = 0 ORDER BY id DESC LIMIT 1"
         } else {
-            "SELECT id, kind, payload FROM ops WHERE kind IN ('marks', 'keywords', 'album', 'gps', 'edit')
+            "SELECT id, kind, payload FROM ops WHERE kind IN ('marks', 'keywords', 'album', 'gps', 'edit', 'people')
              AND undone = 1 ORDER BY id ASC LIMIT 1"
         };
         let op: Option<(i64, String, String)> = tx
@@ -110,6 +114,7 @@ impl Catalog {
                 Plan::Gps(geo_edit::write(&tx, &list)?)
             }
             "edit" => Plan::Edit(edits::write(&tx, &edits::plan(&payload, undo)?)?),
+            "people" => Plan::People(crate::people::apply_op(&tx, &payload, undo)?),
             _ => {
                 let (album, list) = album_edit::plan(ix, &payload, undo)?;
                 album_edit::write(&tx, album, &list)?;
@@ -141,6 +146,10 @@ impl Catalog {
             Plan::Edit(changed) => {
                 self.on_edits_changed(&changed);
                 Undone::Edit(changed)
+            }
+            Plan::People(changed) => {
+                self.index.people.reload(&self.conn, &changed.people)?;
+                Undone::People(changed)
             }
         }))
     }

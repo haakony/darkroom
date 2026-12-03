@@ -44,6 +44,7 @@ pub fn rig(watch: bool, xmp: Option<Duration>) -> Rig {
         threads: 2,
         xmp: xmp.clone(),
         watch,
+        after_pass: None,
     };
     let indexer =
         Indexer::start_with(&cat_dir, cat.clone(), images.clone(), sink.clone(), opts).unwrap();

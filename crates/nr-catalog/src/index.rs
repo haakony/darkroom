@@ -83,6 +83,8 @@ pub struct PhotoIndex {
     /// Ids of photos whose file is gone (kept with their marks until forgotten).
     pub missing: HashSet<u32>,
     pub geo: crate::geo::GeoCols,
+    /// Photos per person, for `Filter.person`.
+    pub people: crate::people::PeopleIndex,
 }
 
 /// A photo to add to a loaded index without reloading it.
@@ -156,6 +158,7 @@ impl PhotoIndex {
         ix.build_orders();
         crate::org::load(&mut ix, conn)?;
         crate::geo::load(&mut ix, conn)?;
+        ix.people = crate::people::PeopleIndex::load(conn)?;
         Ok(ix)
     }
 
@@ -227,6 +230,7 @@ impl PhotoIndex {
         let kept = old.missing.iter().filter(|id| self.row_of.contains_key(id));
         self.missing.extend(kept);
         self.carry_org(old);
+        self.people = old.people.clone();
     }
 
     /// Updates the average colour and displayed aspect of a photo already in the index.

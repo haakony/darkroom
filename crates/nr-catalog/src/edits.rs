@@ -241,8 +241,13 @@ impl Catalog {
                 })
             },
         )?;
+        let master: u32 =
+            tx.query_row("SELECT master_id FROM photos WHERE id = ?1", [new], |r| {
+                r.get(0)
+            })?;
         tx.commit()?;
         self.index.append(vec![row]);
+        self.index.people.add_copy(master, new);
         // The copy shares its master's location and place, so it shows on the map at once.
         let at: (Option<f64>, Option<f64>) = self.conn.query_row(
             "SELECT gps_lat, gps_lon FROM photos WHERE id = ?1",

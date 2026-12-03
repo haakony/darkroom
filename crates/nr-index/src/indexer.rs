@@ -42,7 +42,11 @@ pub struct Indexer {
     queue: Queue,
     watcher: Option<Arc<Watcher>>,
     waiters: Waiters,
+    busy: Arc<std::sync::atomic::AtomicBool>,
 }
+
+/// Called after each indexing pass, thumbnails included (the faces pass waits on it).
+pub type AfterPass = Arc<dyn Fn() + Send + Sync>;
 
 /// Per root, who wants to hear when its photos are in the catalog (thumbnails may follow).
 pub(crate) type Waiters = Arc<Mutex<HashMap<u32, Vec<Sender<()>>>>>;
@@ -54,6 +58,7 @@ pub struct Options {
     pub xmp: Option<XmpQueue>,
     /// Watch roots for changes after their first full pass.
     pub watch: bool,
+    pub after_pass: Option<AfterPass>,
 }
 
 pub(crate) struct Ctx {
@@ -131,6 +136,8 @@ impl Indexer {
             watcher: watcher.clone(),
         };
         let pending = queue.pending.clone();
+        let busy = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (flag, after) = (busy.clone(), opts.after_pass);
         std::thread::Builder::new()
             .name("nr-indexer".into())
             .spawn(move || {
@@ -140,6 +147,7 @@ impl Indexer {
                         .unwrap_or_else(|e| e.into_inner())
                         .remove(&root);
                     let Some(scope) = scope else { continue };
+                    flag.store(true, Ordering::Relaxed);
                     let t = std::time::Instant::now();
                     if let Err(e) = crate::pass::index_pass(&ctx, root, &scope) {
                         tracing::error!("indexing root {root} failed: {e:#}");
@@ -149,13 +157,29 @@ impl Indexer {
                     }
                     ctx.indexed(root);
                     tracing::info!(root, secs = t.elapsed().as_secs_f64(), "root indexed");
+                    let idle = pending.lock().unwrap_or_else(|e| e.into_inner()).is_empty();
+                    flag.store(!idle, Ordering::Relaxed);
+                    if let Some(f) = &after {
+                        f();
+                    }
                 }
             })?;
         Ok(Indexer {
             queue,
             watcher,
             waiters,
+            busy,
         })
+    }
+
+    /// True while a pass runs or roots wait for one; background work defers to it.
+    pub fn busy(&self) -> bool {
+        self.busy.load(Ordering::Relaxed)
+    }
+
+    /// The flag behind `busy`, for threads that do not hold the indexer.
+    pub fn busy_flag(&self) -> Arc<std::sync::atomic::AtomicBool> {
+        self.busy.clone()
     }
 
     /// Queues a full (re)scan of `root`.
@@ -198,6 +222,17 @@ fn lower_priority() {
 
 #[cfg(not(target_os = "linux"))]
 fn lower_priority() {}
+
+/// As `lower_priority`, at the lowest level, for work that may wait for anything else.
+#[cfg(target_os = "linux")]
+pub fn lowest_priority() {
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, 0, 19);
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn lowest_priority() {}
 
 pub(crate) fn job(root: u32, phase: Phase, done: u64, total: u64) -> Event {
     Event::Job {
