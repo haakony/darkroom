@@ -122,3 +122,18 @@ describe("capture date, camera, keyword is not, location and match any", () => {
     expect(filterToSmart({ any: [] }).kept).toEqual({ any: [] });
   });
 });
+
+describe("person rule", () => {
+  it("round-trips a person through rules, the editor and match any", () => {
+    expect(rulesToFilter([{ kind: "person", id: 7 }])).toEqual({ person: 7 });
+    expect(rulesToFilter([newRule("person")])).toEqual({});
+    expect(newRule("person", 0, 0, 4)).toEqual({ kind: "person", id: 4 });
+    const f: Filter = { person: 7, rating_min: 3 };
+    const s = filterToSmart(f);
+    expect(s.rules).toContainEqual({ kind: "person", id: 7 });
+    expect(smartToFilter(s.match, s.rules, s.kept)).toEqual(f);
+    const any = smartToFilter("any", [{ kind: "person", id: 7 }, { kind: "person", id: 9 }]);
+    expect(any).toEqual({ any: [{ person: 7 }, { person: 9 }] });
+    expect(filterToSmart(any).match).toBe("any");
+  });
+});

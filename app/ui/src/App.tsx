@@ -22,11 +22,12 @@ import { SmartEditor, type SmartSpec } from "./org/SmartEditor";
 import { useOrg } from "./org/useOrg";
 import { orgActions } from "./org/useOrgActions";
 import { SAMPLE, useSelectionKeywords } from "./org/useSelectionKeywords";
+import { PeopleView, usePeopleApp } from "./people";
 import { StatusBar } from "./StatusBar";
 import { useKeys } from "./useKeys";
 import { useLibrary } from "./useLibrary";
 
-export type Mode = "grid" | "loupe" | "compare" | "survey" | "cull" | "develop" | "map";
+export type Mode = "grid" | "loupe" | "compare" | "survey" | "cull" | "develop" | "map" | "people";
 const VIEWERS = { loupe: Loupe, compare: Compare, survey: Survey, cull: Cull, develop: Develop, map: MapView };
 type Dialog = { exportIds: number[] } | { importLr: true } | { confirm: ConfirmSpec } | { path: PathSpec } | { smart: SmartSpec } | { settings: true } | { palette: true } | null;
 
@@ -55,6 +56,7 @@ export function App() {
   const { view, spec, focus, selection, setFocus, setSelection, info } = lib;
   const filter = spec.filter;
   const close = () => setDialog(null);
+  const people = usePeopleApp(lib, setMode, setNotice);
 
   useEffect(() => {
     if (!notice) return;
@@ -87,6 +89,7 @@ export function App() {
   const history = (which: "undo" | "redo") =>
     postHistory(which).then(({ kind: k, changed }) => {
       if (!changed) return setNotice(`Nothing to ${which}`);
+      if (k === "people") return people.history(which);
       if (k === "marks") lib.patchAll(changed as Changed);
       else {
         lib.reload();
@@ -208,12 +211,12 @@ export function App() {
     setMenu({ x: e.clientX, y: e.clientY, items });
   };
 
-  const Viewer = mode === "grid" ? null : VIEWERS[mode];
+  const Viewer = mode === "grid" || mode === "people" ? null : VIEWERS[mode];
   const rootName = (id: number) => roots.find((r) => r.id === id)?.path.split(/[\\/]/).filter(Boolean).pop() ?? `folder ${id}`;
   const curAlbum = albumOf(filter.album);
 
   return (
-    <div className={`app${showPanels ? "" : " bare"}`}>
+    <div className={`app${showPanels ? "" : " bare"}${mode === "people" ? " people-mode" : ""}`}>
       {showPanels && (
         <LeftPanel
           spec={spec}
@@ -230,6 +233,7 @@ export function App() {
           onSettings={() => setDialog({ settings: true })}
           onSmart={(s) => setDialog({ smart: s })}
           onMenu={setMenu}
+          people={{ on: mode === "people", count: people.named, open: people.open }}
         />
       )}
       <main className="center">
@@ -243,8 +247,9 @@ export function App() {
           onKind={setKind}
           albumOrder={curAlbum?.kind === "manual"}
           onSaveSmart={() => setDialog({ smart: { parent: null, initial: filter } })}
+          personName={people.chip}
         />
-        {!view ? (
+        {mode === "people" ? <PeopleView jobs={jobs} notice={setNotice} onError={onError} onShow={people.show} onOpenPhoto={people.openPhoto} onExit={() => setMode("grid")} /> : !view ? (
           <div className="empty">{error || "Loading library…"}</div>
         ) : Viewer && !lib.ready ? (
           <div className="empty">Unfolding stacks for culling…</div>
@@ -293,9 +298,10 @@ export function App() {
           took={lib.took}
           error={error}
           onError={() => setError("")}
+          onFaces={people.open}
         />
       </main>
-      {showPanels && (
+      {showPanels && mode !== "people" && (
         <aside className="right">
           <RightPanel
             marks={view?.count ? view.info[Math.min(focus, view.count - 1)] : null}
@@ -304,6 +310,7 @@ export function App() {
             onMark={(change) => lib.mark(targets(), change)}
             xmpWrite={org.settings.xmp_write && !org.settings.xmp_env_off}
             onLocate={info ? () => act.locate(info.id, info) : undefined}
+            onPerson={people.show}
             keywords={
               <KeywordPanel
                 paths={org.paths}

@@ -24,9 +24,11 @@ interface Props {
   onSettings: () => void;
   onSmart: (s: SmartSpec) => void;
   onMenu: (m: { x: number; y: number; items: MenuItem[] }) => void;
+  /** The People view: whether it is open, named people, and how to open it. */
+  people?: { on: boolean; count: number; open: () => void };
 }
 
-/** Library sources (all, missing, folders, albums) and the keyword filter tree. */
+/** Library sources (all, missing, people, folders, albums) and the keyword filter tree. */
 export function LeftPanel(p: Props) {
   const { spec, setSpec, org, act, target } = p;
   const filter = spec.filter;
@@ -51,7 +53,7 @@ export function LeftPanel(p: Props) {
         roots={p.roots}
         total={total}
         selected={filter.folder}
-        allOn={filter.folder === undefined && filter.album === undefined && !filter.missing}
+        allOn={filter.folder === undefined && filter.album === undefined && !filter.missing && !p.people?.on}
         onSelect={(folder) => source({ folder })}
         onAdded={p.onAdded}
         missingCount={org.missing.ids.length}
@@ -60,6 +62,15 @@ export function LeftPanel(p: Props) {
         missingPerRoot={org.missing.perRoot}
         onRelink={act.relinkRoot}
         onSettings={p.onSettings}
+        libraryRows={
+          p.people && (
+            <div className={`tree-row${p.people.on ? " on" : ""}`} onClick={p.people.open} title="Name and correct the people found in your photos (O)">
+              <span className="twisty" />
+              <span className="tree-name">☺ People</span>
+              <span className="tree-count">{p.people.count ? p.people.count.toLocaleString() : ""}</span>
+            </div>
+          )
+        }
       />
       <AlbumsPanel
         albums={org.albums}

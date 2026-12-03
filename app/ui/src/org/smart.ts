@@ -15,6 +15,7 @@ export type Rule =
   | { kind: "text"; value: string }
   | { kind: "location"; value: boolean }
   | { kind: "area"; bbox: [number, number, number, number] }
+  | { kind: "person"; id: number }
   | { kind: "missing"; value: boolean };
 
 export type RuleKind = Rule["kind"];
@@ -33,13 +34,14 @@ export const RULE_NAMES: Record<RuleKind, string> = {
   text: "Text",
   location: "Location",
   area: "Map area",
+  person: "Person",
   missing: "File",
 };
 
 /** Kinds the "Add rule" menu offers; a map area comes from the map view only. */
 export const ADDABLE: RuleKind[] = (Object.keys(RULE_NAMES) as RuleKind[]).filter((k) => k !== "area");
 
-export function newRule(kind: RuleKind, firstFolder = 0, firstAlbum = 0): Rule {
+export function newRule(kind: RuleKind, firstFolder = 0, firstAlbum = 0, firstPerson = 0): Rule {
   switch (kind) {
     case "rating":
       return { kind, op: "atLeast", value: 3 };
@@ -64,6 +66,8 @@ export function newRule(kind: RuleKind, firstFolder = 0, firstAlbum = 0): Rule {
       return { kind, value: true };
     case "area":
       return { kind, bbox: [-180, -90, 180, 90] };
+    case "person":
+      return { kind, id: firstPerson };
     case "missing":
       return { kind, value: true };
   }
@@ -134,6 +138,9 @@ export function rulesToFilter(rules: Rule[]): Filter {
       case "area":
         f.bbox = [...r.bbox];
         break;
+      case "person":
+        if (r.id) f.person = r.id;
+        break;
       case "missing":
         f.missing = r.value;
         break;
@@ -163,6 +170,7 @@ export function filterToRules(f: Filter): Rule[] {
   if (f.text?.trim()) out.push({ kind: "text", value: f.text.trim() });
   if (f.has_gps !== undefined) out.push({ kind: "location", value: f.has_gps });
   if (f.bbox) out.push({ kind: "area", bbox: [...f.bbox] });
+  if (f.person) out.push({ kind: "person", id: f.person });
   if (f.missing !== undefined) out.push({ kind: "missing", value: f.missing });
   return out;
 }

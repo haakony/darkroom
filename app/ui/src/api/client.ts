@@ -32,6 +32,8 @@ export interface Filter {
   stack?: number;
   /** Photos passing at least one of these filters; an empty list matches nothing. */
   any?: Filter[];
+  /** Photos showing this person or unnamed group (virtual copies follow their master). */
+  person?: number;
 }
 
 export type Extra = "aspect" | "burst" | "stack" | "missing";
@@ -190,7 +192,9 @@ export type CoreEvent =
   | { type: "job"; root: number; phase: JobPhase; done: number; total: number }
   | { type: "photos"; added: number; changed: number }
   | { type: "thumb"; id: number; ver: number }
-  | { type: "xmp"; failed: number; reason: string };
+  | { type: "xmp"; failed: number; reason: string }
+  /** The faces pass grouped `assigned` faces; people lists and counts may have changed. */
+  | { type: "people"; assigned: number };
 
 /** Listens to `WS /api/events`, reconnecting with backoff; returns a function that stops it. */
 export function connectEvents(on: (e: CoreEvent) => void): () => void {
@@ -238,9 +242,10 @@ export async function postMarks(ids: number[], change: MarkChange): Promise<Chan
   return (await (await ok(await fetch("/api/marks", json({ ids, change })))).json()).changed;
 }
 
-export type HistoryKind = "marks" | "keywords" | "album" | "gps" | "edit";
+export type HistoryKind = "marks" | "keywords" | "album" | "gps" | "edit" | "people";
 
-/** Undo or redo the last change; `changed` is null when there is nothing to undo or redo. */
+/** Undo or redo the last change; `changed` is null when there is nothing to undo or redo. People
+ * changes report `{person, people, photos}` rather than a list. */
 export async function postHistory(which: "undo" | "redo"): Promise<{ kind: HistoryKind | null; changed: unknown[] | null }> {
   const r = await (await ok(await fetch(`/api/${which}`, { method: "POST" }))).json();
   return { kind: r.kind ?? (r.changed ? "marks" : null), changed: r.changed };

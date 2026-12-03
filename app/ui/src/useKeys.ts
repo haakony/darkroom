@@ -2,9 +2,12 @@ import { useEffect } from "react";
 import type { Mode } from "./App";
 import { stepIn, type AnyLayout, type LayoutKind } from "./library/geometry";
 import { changeForKey } from "./library/marks";
+import { toggleOverlay } from "./people/store";
 import type { Library } from "./useLibrary";
 
 const MODE_KEYS: Record<string, Mode> = { g: "grid", e: "loupe", c: "compare", n: "survey", b: "cull", d: "develop", m: "map" };
+/** Viewers showing photos in panes, where F shows face boxes. */
+const FACE_MODES: Mode[] = ["loupe", "compare", "survey", "cull"];
 
 export interface KeyCtx {
   lib: Library;
@@ -26,7 +29,8 @@ export interface KeyCtx {
   toggleStack: (i: number) => void;
 }
 
-/** App keys: modes, Tab, undo, organise shortcuts in every mode; arrows and marks in the grid. */
+/** App keys: modes (O for People), Tab, undo, organise shortcuts in every mode; F for face boxes
+ * in the viewers; arrows and marks in the grid. */
 export function useKeys(c: KeyCtx) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -46,7 +50,9 @@ export function useKeys(c: KeyCtx) {
       if (mod && e.shiftKey && key === "i") return take(c.importLr);
       if (e.altKey && !mod && /^Digit[1-9]$/.test(e.code)) return take(() => c.quick(Number(e.code.slice(5)) - 1));
       if (e.key === "Tab" && plain) return take(c.togglePanels);
-      if (plain && key === "k" && view?.count) return take(c.palette);
+      if (plain && key === "k" && view?.count && c.mode !== "people") return take(c.palette);
+      if (plain && key === "o") return take(() => c.setMode("people"));
+      if (plain && key === "f" && FACE_MODES.includes(c.mode)) return take(toggleOverlay);
       if (plain && MODE_KEYS[key]) return void (view?.count && c.setMode(MODE_KEYS[key]));
       if (c.mode !== "grid" || !view) return;
       const l = c.layout;

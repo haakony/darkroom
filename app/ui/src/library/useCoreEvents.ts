@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { connectEvents, type CoreEvent } from "../api/client";
+import { peopleChanged } from "../people/store";
 
 export type JobEvent = Extract<CoreEvent, { type: "job" }>;
 
 const FLUSH_MS = 250;
 const REFETCH_MS = 1000;
 
-/** Core events, batched so a busy indexer re-renders the app at most four times a second. */
+/** Core events, batched so a busy indexer re-renders the app at most four times a second; people
+ * events bump the shared people tick (people/store). */
 export function useCoreEvents(onPhotos: () => void, onXmp?: (failed: number, reason: string) => void) {
   const [jobs, setJobs] = useState<JobEvent[]>([]);
   const [tick, setTick] = useState(0);
@@ -20,6 +22,7 @@ export function useCoreEvents(onPhotos: () => void, onXmp?: (failed: number, rea
     const pending = new Map<string, JobEvent>();
     let flushTimer = 0;
     let photosTimer = 0;
+    let peopleTimer = 0;
     let thumbs = false;
     const flush = () => {
       flushTimer = 0;
@@ -49,6 +52,11 @@ export function useCoreEvents(onPhotos: () => void, onXmp?: (failed: number, rea
         later();
       } else if (e.type === "xmp") {
         xmpCb.current?.(e.failed, e.reason);
+      } else if (e.type === "people") {
+        peopleTimer ||= window.setTimeout(() => {
+          peopleTimer = 0;
+          peopleChanged();
+        }, REFETCH_MS);
       } else if (e.type === "photos") {
         photosTimer ||= window.setTimeout(() => {
           photosTimer = 0;
@@ -60,6 +68,7 @@ export function useCoreEvents(onPhotos: () => void, onXmp?: (failed: number, rea
       stop();
       clearTimeout(flushTimer);
       clearTimeout(photosTimer);
+      clearTimeout(peopleTimer);
     };
   }, []);
 

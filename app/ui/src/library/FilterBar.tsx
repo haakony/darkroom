@@ -14,6 +14,8 @@ interface Props {
   /** The filter is a manual album, so its own order can be the sort. */
   albumOrder?: boolean;
   onSaveSmart?: () => void;
+  /** Name for the "Person" chip while `filter.person` is set. */
+  personName?: string;
 }
 
 /** Search box feeding `Filter.text` 250 ms after the last keystroke; Escape clears it. */
@@ -51,7 +53,7 @@ const toggle = <T,>(list: T[] | undefined, v: T): T[] | undefined => {
   return next.length ? next : undefined;
 };
 
-export function FilterBar({ spec, onSpec, onText, cellSize, onCellSize, kind, onKind, albumOrder, onSaveSmart }: Props) {
+export function FilterBar({ spec, onSpec, onText, cellSize, onCellSize, kind, onKind, albumOrder, onSaveSmart, personName }: Props) {
   const f = spec.filter;
   const set = (patch: Partial<ViewSpec["filter"]>) => onSpec({ ...spec, filter: { ...f, ...patch } });
   const min = f.rating_min ?? 0;
@@ -89,6 +91,12 @@ export function FilterBar({ spec, onSpec, onText, cellSize, onCellSize, kind, on
         <button className="chip on area-chip" title="Show photos from everywhere again" onClick={() => set({ bbox: undefined })}>
           <span className="ico">⌖</span>
           <span className="txt">Map area</span> ×
+        </button>
+      )}
+      {f.person !== undefined && (
+        <button className="chip on area-chip person-chip" title={`Only photos of ${personName ?? "this person"}: click to show everyone again`} onClick={() => set({ person: undefined })}>
+          <span className="ico">☺</span>
+          <span className="txt">Person: {personName ?? "…"}</span> ×
         </button>
       )}
       {onSaveSmart && (

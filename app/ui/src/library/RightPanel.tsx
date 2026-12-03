@@ -1,4 +1,4 @@
-import { placeName, type Flag, type MarkChange, type PhotoInfo } from "../api/client";
+import { placeName, type Flag, type MarkChange, type PhotoInfo, type PhotoPerson } from "../api/client";
 import { LABEL_COLORS, LABELS, flag, label, rating } from "./marks";
 
 interface Props {
@@ -12,6 +12,8 @@ interface Props {
   onLocate?: () => void;
   /** Catalog setting; when off the sidecar line says so. */
   xmpWrite?: boolean;
+  /** Filter the library to a person named on the photo. */
+  onPerson?: (p: PhotoPerson) => void;
 }
 
 const XMP_TEXT = {
@@ -45,7 +47,7 @@ function camera(info: PhotoInfo): [string, string][] {
 }
 
 /** Quick marks for the selection (or focused photo), then camera and file details. */
-export function RightPanel({ marks, count, info, onMark, keywords, onLocate, xmpWrite = true }: Props) {
+export function RightPanel({ marks, count, info, onMark, keywords, onLocate, xmpWrite = true, onPerson }: Props) {
   const r = marks === null ? 0 : rating(marks);
   const f: Flag = marks === null ? "none" : flag(marks);
   const l = marks === null ? 0 : label(marks);
@@ -124,7 +126,20 @@ export function RightPanel({ marks, count, info, onMark, keywords, onLocate, xmp
           {!!info.people?.length && (
             <>
               <dt>People</dt>
-              <dd>{info.people.map((p) => p.name).join(", ")}</dd>
+              <dd>
+                {info.people.map((p, i) => (
+                  <span key={p.id}>
+                    {i > 0 && ", "}
+                    {onPerson ? (
+                      <button className="person-link" title={`Show photos of ${p.name}`} onClick={() => onPerson(p)}>
+                        {p.name}
+                      </button>
+                    ) : (
+                      p.name
+                    )}
+                  </span>
+                ))}
+              </dd>
             </>
           )}
           {info.stack && (

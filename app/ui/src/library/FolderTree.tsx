@@ -17,6 +17,8 @@ interface Props {
   missingPerRoot?: Map<number, number>;
   onRelink?: (root: Root) => void;
   onSettings?: () => void;
+  /** More rows for the Library section (People), under All photographs and Missing. */
+  libraryRows?: React.ReactNode;
 }
 
 interface Node {
@@ -65,7 +67,7 @@ function buildGroups(folders: Folder[], roots: Root[]): Group[] {
 }
 
 export function FolderTree({ folders, roots, total, selected, onSelect, onAdded, ...more }: Props) {
-  const { allOn = selected === undefined, missingCount = 0, missingOn, onMissing, missingPerRoot, onRelink, onSettings } = more;
+  const { allOn = selected === undefined, missingCount = 0, missingOn, onMissing, missingPerRoot, onRelink, onSettings, libraryRows } = more;
   const [open, setOpen] = useState<Set<number>>(new Set());
   const [adding, setAdding] = useState(false);
   const [path, setPath] = useState("");
@@ -140,6 +142,7 @@ export function FolderTree({ folders, roots, total, selected, onSelect, onAdded,
           <span className="tree-count">{missingCount.toLocaleString()}</span>
         </div>
       )}
+      {libraryRows}
       <div className="panel-title with-action">
         Folders
         <button className="add-folder" onClick={onAdd} title="Add a folder (read-only)">

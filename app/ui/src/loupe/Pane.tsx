@@ -1,6 +1,8 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { fullUrl, previewUrl, thumbUrl } from "../api/client";
 import { thumbVers } from "../library/useCoreEvents";
+import { FaceOverlay } from "../people/FaceOverlay";
+import { useOverlay } from "../people/store";
 import { fitRect, NO_ZOOM, pan, tierSize, zoomAt, zoomOrigin, type Zoom } from "./geometry";
 
 export const FULL_EDGE = 3000;
@@ -23,7 +25,8 @@ interface Props {
   children?: ReactNode;
 }
 
-/** One photo: thumb, then preview fitted; the full tier at 100% with drag-to-pan when zoomed. */
+/** One photo: thumb, then preview fitted; the full tier at 100% with drag-to-pan when zoomed.
+ * F shows face boxes over it (people/FaceOverlay). */
 export const Pane = forwardRef<PaneHandle, Props>(function Pane(p, ref) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -31,6 +34,7 @@ export const Pane = forwardRef<PaneHandle, Props>(function Pane(p, ref) {
   const [natural, setNatural] = useState<{ id: number; w: number; h: number } | null>(null);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const faces = useOverlay();
 
   useLayoutEffect(() => {
     const el = box.current!;
@@ -125,6 +129,7 @@ export const Pane = forwardRef<PaneHandle, Props>(function Pane(p, ref) {
               }}
             />
           )}
+          {faces && <FaceOverlay id={p.id} aspect={p.aspect} />}
         </div>
       )}
       {p.children}

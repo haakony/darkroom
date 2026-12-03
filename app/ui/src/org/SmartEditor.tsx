@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Filter, Flag, Folder } from "../api/client";
 import { countMatching, type Album } from "../api/org";
 import { LABEL_COLORS, LABELS } from "../library/marks";
+import { usePeopleNames } from "../people/store";
 import { Modal } from "./Dialogs";
 import { KeywordInput, PathLabel } from "./KeywordField";
 import { ADDABLE, filterToSmart, newRule, RULE_NAMES, smartToFilter, type Match, type Rule, type RuleKind } from "./smart";
@@ -60,6 +61,7 @@ export function SmartEditor({ spec, albums, folders, paths, onSave, onClose }: P
   const set = (i: number, r: Rule) => setRules(rules.map((x, j) => (j === i ? r : x)));
   const folderOpts = folderOptions(folders);
   const albumOpts = albums.filter((a) => a.id !== spec.album?.id);
+  const personOpts = usePeopleNames().filter((x) => x.name !== null);
   // "Any" ORs one sub-filter per rule, so a kind may repeat (camera A or camera B).
   const unused = ADDABLE.filter((k) => match === "any" || !rules.some((r) => r.kind === k));
   const kwChips = (r: Extract<Rule, { ids: number[] }>, i: number) => (
@@ -152,6 +154,20 @@ export function SmartEditor({ spec, albums, folders, paths, onSave, onClose }: P
             <option value="false">is not set</option>
           </select>
         );
+      case "person":
+        return (
+          <>
+            <span className="dim">is</span>
+            <select value={r.id} onChange={(e) => set(i, { ...r, id: Number(e.target.value) })}>
+              {!personOpts.some((x) => x.id === r.id) && <option value={r.id}>{r.id ? `Unnamed group #${r.id}` : "Nobody named yet"}</option>}
+              {personOpts.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+          </>
+        );
       case "area":
         return <span className="dim">inside {r.bbox.map((v) => v.toFixed(3)).join(", ")} (west, south, east, north)</span>;
       case "folder":
@@ -230,7 +246,7 @@ export function SmartEditor({ spec, albums, folders, paths, onSave, onClose }: P
         <select
           value=""
           disabled={!unused.length}
-          onChange={(e) => e.target.value && setRules([...rules, newRule(e.target.value as RuleKind, folderOpts[0]?.[0], albumOpts[0]?.id)])}
+          onChange={(e) => e.target.value && setRules([...rules, newRule(e.target.value as RuleKind, folderOpts[0]?.[0], albumOpts[0]?.id, personOpts[0]?.id)])}
         >
           <option value="">+ Add rule…</option>
           {unused.map((k) => (

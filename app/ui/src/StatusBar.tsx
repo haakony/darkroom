@@ -13,6 +13,8 @@ interface Props {
   took: number;
   error: string;
   onError: () => void;
+  /** Opens the People view; the face-finding job links there. */
+  onFaces?: () => void;
 }
 
 const KIND = { smart: "Smart album", set: "Set", manual: "Album" };
@@ -28,11 +30,14 @@ export function StatusBar(p: Props) {
           {KIND[p.album.kind]} “{p.album.name}”
         </span>
       )}
-      {p.jobs.map((j) => (
-        <span key={jobKey(j)} className="job">
-          {jobText(j, p.rootName(j.root))}
-        </span>
-      ))}
+      {p.jobs.map((j) => {
+        const faces = jobKey(j).startsWith("faces:") && p.onFaces;
+        return (
+          <span key={jobKey(j)} className={`job${faces ? " link" : ""}`} onClick={faces || undefined} title={faces ? "Open People" : undefined}>
+            {jobText(j, p.rootName(j.root))}
+          </span>
+        );
+      })}
       {p.notice && <span className="notice">{p.notice}</span>}
       {p.xmpFail && (
         <span className="err xmp-fail" title="The catalog has every change; only the .xmp files are behind. Click to dismiss." onClick={p.onXmpFail}>
