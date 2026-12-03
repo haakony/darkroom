@@ -22,7 +22,7 @@ export class Core {
   /** Resolves with the port once nr-core prints its ready line; `onCrash` fires if it exits later on its own. */
   start(bin: string, args: string[], env: NodeJS.ProcessEnv, onCrash: (why: string) => void): Promise<number> {
     return new Promise((resolve, reject) => {
-      const child = spawn(bin, args, { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+      const child = spawn(bin, args, { env: { ...env, NR_STDIN_SHUTDOWN: "1" }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
       this.child = child;
       let ready = false;
       let out = "";
@@ -57,14 +57,16 @@ export class Core {
     });
   }
 
-  /** SIGTERM (a hard stop on Windows), then SIGKILL after STOP_GRACE_MS; resolves once the process is gone. */
+  /** Closes stdin (and sends SIGTERM off Windows), then SIGKILL after STOP_GRACE_MS; resolves once the process is gone. */
   async stop(): Promise<{ ms: number; killed: boolean }> {
     const t0 = Date.now();
     const child = this.child;
     if (!child) return { ms: 0, killed: false };
     this.stopping = true;
     let killed = false;
-    child.kill("SIGTERM");
+    // Closing stdin asks the core to stop on every OS; SIGTERM is a hard stop on Windows.
+    child.stdin?.end();
+    if (process.platform !== "win32") child.kill("SIGTERM");
     const timer = setTimeout(() => {
       killed = true;
       child.kill("SIGKILL");

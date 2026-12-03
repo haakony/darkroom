@@ -205,17 +205,30 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-/// Stops on Ctrl-C, or on SIGTERM, which is what the Electron shell sends on quit.
+/// Stops on Ctrl-C, SIGTERM, or (with NR_STDIN_SHUTDOWN=1) when the parent closes our
+/// stdin, which is how the Electron shell asks for a clean stop on Windows too.
 async fn shutdown() {
-    #[cfg(unix)]
-    {
-        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            .expect("SIGTERM handler");
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            _ = term.recv() => {}
+    let stdin_closed = async {
+        if std::env::var("NR_STDIN_SHUTDOWN").as_deref() != Ok("1") {
+            return std::future::pending::<()>().await;
         }
-    }
+        use tokio::io::AsyncReadExt;
+        let (mut input, mut buf) = (tokio::io::stdin(), [0u8; 64]);
+        while matches!(input.read(&mut buf).await, Ok(n) if n > 0) {}
+    };
+    #[cfg(unix)]
+    let term = async {
+        let kind = tokio::signal::unix::SignalKind::terminate();
+        match tokio::signal::unix::signal(kind) {
+            Ok(mut t) => drop(t.recv().await),
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
     #[cfg(not(unix))]
-    let _ = tokio::signal::ctrl_c().await;
+    let term = std::future::pending::<()>();
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = term => {}
+        _ = stdin_closed => {}
+    }
 }
