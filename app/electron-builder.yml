@@ -1,0 +1,66 @@
+# Installers for Negative Room. Run through tools/package.sh, which stages nr-core, the UI
+# and the face models into stage/resources first (they end up in the app's resources/ folder).
+appId: org.negativeroom.app
+productName: Negative Room
+copyright: Copyright © 2026 Negative Room contributors
+artifactName: negative-room-${version}-${os}-${arch}.${ext}
+# deb and rpm require a homepage: a placeholder until the project has a public page.
+# desktopName ties the window (Wayland app_id / WM_CLASS) to the installed .desktop entry.
+extraMetadata:
+  homepage: https://negative-room.invalid/
+  desktopName: negative-room.desktop
+directories:
+  output: release
+  buildResources: build
+# The shell's own code only; the UI's npm dependencies are bundled by Vite into ui/dist.
+files:
+  - electron/dist/**
+  - package.json
+  - "!node_modules{,/**}"
+asar: true
+# nr-core must stay a real file outside app.asar; it finds models/ next to itself.
+extraResources:
+  - from: stage/resources
+    to: .
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+  enableCookieEncryption: false
+  enableEmbeddedAsarIntegrityValidation: false
+
+linux:
+  target: [AppImage, deb, rpm]
+  icon: build/icon.png
+  category: Graphics
+  synopsis: Photo library and light editor
+  description: A photo library and light editor built for libraries of up to a million photos.
+  maintainer: Negative Room contributors <negative-room@users.noreply.github.com>
+  executableName: negative-room
+  syncDesktopName: true
+# nr-core links the system libheif (HEIC); the rest are electron-builder's defaults.
+deb:
+  depends: [libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1, libsecret-1-0, libheif1]
+rpm:
+  depends: [gtk3, libnotify, nss, libXScrnSaver, (libXtst or libXtst6), xdg-utils, at-spi2-core, (libuuid or libuuid1), libheif.so.1()(64bit)]
+
+# Signing: electron-builder signs when CSC_LINK / CSC_KEY_PASSWORD (or WIN_CSC_LINK) are set;
+# without them the installer is unsigned and Windows SmartScreen warns on first run.
+win:
+  target: [{ target: nsis, arch: [x64] }]
+  icon: build/icon.png
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  deleteAppDataOnUninstall: false
+
+# One dmg per architecture, each built on a native runner (nr-core links Homebrew's libheif).
+# tools/package.sh ad-hoc signs when no Developer ID is given; notarizing needs APPLE_* secrets.
+mac:
+  target: [dmg]
+  icon: build/icon.png
+  category: public.app-category.photography
+dmg:
+  artifactName: negative-room-${version}-mac-${arch}.${ext}
