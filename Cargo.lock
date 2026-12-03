@@ -1755,6 +1755,7 @@ dependencies = [
  "fast_image_resize",
  "image",
  "jpeg-encoder",
+ "jxl-oxide",
  "kamadak-exif",
  "libheif-rs",
  "memchr",

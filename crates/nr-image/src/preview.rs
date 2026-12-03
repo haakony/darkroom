@@ -1,19 +1,29 @@
-//! Finds the JPEG previews embedded in camera RAW files without decoding the RAW.
+//! Finds the previews embedded in camera RAW files without decoding the RAW: JPEG, and the
+//! JPEG XL previews of DNG 1.7 files such as Lightroom's HDR and panorama merges.
 
 use crate::RawKind;
-use anyhow::Result;
+use anyhow::{Context, Result};
+use image::RgbImage;
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-/// An embedded baseline or progressive JPEG and its pixel size.
+/// How an embedded preview is compressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Codec {
+    Jpeg,
+    JpegXl,
+}
+
+/// An embedded baseline or progressive JPEG, or 8-bit RGB JPEG XL, and its pixel size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Embedded {
     pub offset: u64,
     pub len: u64,
     pub width: u32,
     pub height: u32,
+    pub codec: Codec,
 }
 
 impl Embedded {
@@ -22,7 +32,7 @@ impl Embedded {
     }
 }
 
-/// The largest decodable JPEG embedded in a RAW file, with its bytes.
+/// The largest decodable preview embedded in a RAW file, with its bytes.
 pub fn largest(path: &Path, kind: RawKind) -> Result<Option<(Embedded, Vec<u8>)>> {
     let mut f = File::open(path)?;
     let file_len = f.metadata()?.len();
@@ -48,6 +58,41 @@ pub fn largest(path: &Path, kind: RawKind) -> Result<Option<(Embedded, Vec<u8>)>
     all.truncate(end);
     all.drain(..e.offset as usize);
     Ok(Some((e, all)))
+}
+
+/// Decodes a preview `largest` returned.
+pub fn decode(e: &Embedded, bytes: &[u8]) -> Result<RgbImage> {
+    match e.codec {
+        Codec::Jpeg => {
+            Ok(image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)?.into_rgb8())
+        }
+        Codec::JpegXl => decode_jxl(bytes),
+    }
+}
+
+fn decode_jxl(bytes: &[u8]) -> Result<RgbImage> {
+    use jxl_oxide::{EnumColourEncoding, JxlImage, RenderingIntent};
+    let mut img = JxlImage::builder()
+        .read(bytes)
+        .map_err(|e| anyhow::anyhow!("JPEG XL: {e}"))?;
+    img.request_color_encoding(EnumColourEncoding::srgb(RenderingIntent::Relative));
+    let fb = img
+        .render_frame(0)
+        .map_err(|e| anyhow::anyhow!("JPEG XL: {e}"))?
+        .image_all_channels();
+    anyhow::ensure!(
+        fb.channels() >= 3,
+        "JPEG XL preview has {} channels",
+        fb.channels()
+    );
+    let n = fb.channels();
+    let px = fb.buf().chunks_exact(n).flat_map(|p| {
+        p[..3]
+            .iter()
+            .map(|&v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)
+    });
+    RgbImage::from_raw(fb.width() as u32, fb.height() as u32, px.collect())
+        .context("JPEG XL preview size mismatch")
 }
 
 fn read_at(f: &mut File, offset: u64, len: u64) -> Result<Vec<u8>> {
@@ -100,6 +145,7 @@ pub fn scan_for_jpegs(all: &[u8]) -> Vec<Embedded> {
                 len: (all.len() - pos) as u64,
                 width,
                 height,
+                codec: Codec::Jpeg,
             });
         }
     }
@@ -127,10 +173,11 @@ fn probe(f: &mut File, offset: u64, len: u64, file_len: u64) -> Option<Embedded>
         len,
         width,
         height,
+        codec: Codec::Jpeg,
     })
 }
 
-/// JPEG previews referenced from any IFD of a TIFF-structured RAW, its SubIFDs included.
+/// Previews referenced from any IFD of a TIFF-structured RAW, its SubIFDs included.
 fn tiff_candidates(f: &mut File, file_len: u64) -> Result<Vec<Embedded>> {
     let head = read_at(f, 0, 8)?;
     let le = match &head[..2] {
@@ -152,11 +199,22 @@ fn tiff_candidates(f: &mut File, file_len: u64) -> Result<Vec<Embedded>> {
         }
         let raw = read_at(f, ifd + 2, n * 12 + 4)?;
         let (mut jif, mut jlen, mut strip, mut strip_len, mut comp) = (0, 0, 0, 0, 0);
+        let (mut sub, mut w, mut h, mut bps, mut photo) = (u64::MAX, 0, 0, 0, 0);
         for e in raw.as_chunks::<12>().0 {
             let (tag, typ, count) = (t.u16(&e[0..2]), t.u16(&e[2..4]), t.u32(&e[4..8]));
             let first = t.value(e, typ);
             match tag {
+                0x00FE => sub = first,
+                0x0100 => w = first,
+                0x0101 => h = first,
+                // Three SHORTs (RGB) do not fit in the entry, which then holds their offset.
+                0x0102 if typ == 3 && count > 2 => {
+                    let at = t.u32(&e[8..12]) as u64;
+                    bps = t.u16(&read_at(f, at, 2)?) as u64;
+                }
+                0x0102 => bps = first,
                 0x0103 => comp = first,
+                0x0106 => photo = first,
                 0x0111 => strip = first,
                 0x0117 => strip_len = if count == 1 { first } else { 0 },
                 0x0201 => jif = first,
@@ -177,9 +235,40 @@ fn tiff_candidates(f: &mut File, file_len: u64) -> Result<Vec<Embedded>> {
         if comp == 6 || comp == 7 {
             jif_push(&mut out, f, strip, strip_len, file_len);
         }
+        // A reduced-size 8-bit RGB image in one JPEG XL strip (DNG 1.7 previews).
+        if comp == 52546 && sub == 1 && bps == 8 && photo == 2 && strip > 0 && strip_len > 0 {
+            out.extend(jxl_probe(f, strip, strip_len, file_len, w, h));
+        }
         queue.push(t.u32(&raw[raw.len() - 4..]) as u64);
     }
     Ok(out)
+}
+
+fn jxl_probe(
+    f: &mut File,
+    offset: u64,
+    len: u64,
+    file_len: u64,
+    w: u64,
+    h: u64,
+) -> Option<Embedded> {
+    if offset.checked_add(len)? > file_len
+        || !(16..=16384).contains(&w)
+        || !(16..=16384).contains(&h)
+    {
+        return None;
+    }
+    let head = read_at(f, offset, 12).ok()?;
+    // A bare codestream, or the ISO container's signature box.
+    let jxl = head.starts_with(&[0xFF, 0x0A])
+        || head.starts_with(&[0, 0, 0, 0x0C, b'J', b'X', b'L', b' ']);
+    jxl.then_some(Embedded {
+        offset,
+        len,
+        width: w as u32,
+        height: h as u32,
+        codec: Codec::JpegXl,
+    })
 }
 
 fn jif_push(out: &mut Vec<Embedded>, f: &mut File, offset: u64, len: u64, file_len: u64) {

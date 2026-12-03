@@ -40,13 +40,10 @@ pub const MIN_PREVIEW_EDGE: u32 = 384;
 /// The embedded preview when it is at least thumbnail size, otherwise a full
 /// development of the sensor data (slow, but some phone DNGs carry no usable preview).
 fn raw(path: &Path, kind: RawKind) -> Result<DynamicImage> {
-    if let Some((e, jpeg)) = preview::largest(path, kind)?
+    if let Some((e, bytes)) = preview::largest(path, kind)?
         && e.long_edge() >= MIN_PREVIEW_EDGE
     {
-        return Ok(image::load_from_memory_with_format(
-            &jpeg,
-            image::ImageFormat::Jpeg,
-        )?);
+        return Ok(DynamicImage::ImageRgb8(preview::decode(&e, &bytes)?));
     }
     rawler::analyze::raw_to_srgb(path, &rawler::decoders::RawDecodeParams::default())
         .map_err(|e| anyhow!("no usable preview, and RAW decode failed: {e}"))

@@ -59,9 +59,11 @@ pub fn decode(path: &Path, kind: RawKind, dec: &dyn RawDecoder) -> Result<(Rgbf,
         Ok(img) => Ok((img, Origin::Sensor)),
         Err(e) => {
             tracing::info!("{}: {e:#}; using the embedded preview", path.display());
-            let (_, jpeg) = preview::largest(path, kind)?.context("no embedded preview")?;
-            let img = image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg)?;
-            Ok((linear::from_rgb8(&img.into_rgb8()), Origin::Preview))
+            let (e, bytes) = preview::largest(path, kind)?.context("no embedded preview")?;
+            Ok((
+                linear::from_rgb8(&preview::decode(&e, &bytes)?),
+                Origin::Preview,
+            ))
         }
     }
 }
