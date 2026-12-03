@@ -162,6 +162,31 @@ fn jpeg_scan_skips_lossless_frames() {
 }
 
 #[test]
+fn jpeg_scan_skips_chance_headers_in_raw_data() {
+    // As in a CR3's raw data: FF D8 FF then a "frame" of 56-bit samples, 11313x4700.
+    let fake = [
+        0xFF, 0xD8, 0xFF, 0xC1, 0x00, 0x11, 56, 0x12, 0x5C, 0x2C, 0x31, 225, 0, 0, 0,
+    ];
+    assert_eq!(preview::jpeg_size(&fake), None);
+    let mut wrong_len = jpeg(&marked(64, 32));
+    let sof = wrong_len
+        .windows(2)
+        .position(|w| w == [0xFF, 0xC0])
+        .unwrap();
+    wrong_len[sof + 3] += 1;
+    assert_eq!(
+        preview::jpeg_size(&wrong_len),
+        None,
+        "frame length must fit"
+    );
+    let real = jpeg(&marked(64, 32));
+    let blob = [&fake[..], &real].concat();
+    let found = preview::scan_for_jpegs(&blob);
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0].offset, found[0].width), (fake.len() as u64, 64));
+}
+
+#[test]
 fn thumb_store_keeps_versions_and_failures() {
     let d = tempfile::tempdir().unwrap();
     let s = store::ThumbStore::open(d.path()).unwrap();

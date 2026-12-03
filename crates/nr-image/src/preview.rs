@@ -124,6 +124,12 @@ pub fn jpeg_size(buf: &[u8]) -> Option<(u32, u32)> {
         let len = u16::from_be_bytes([*buf.get(i)?, *buf.get(i + 1)?]) as usize;
         match m {
             0xC0..=0xC2 => {
+                // 8-bit samples, 1 or 3 components and a length that fits them: chance
+                // FF D8 FF runs inside RAW data (CR3) fail this.
+                let (bits, n) = (*buf.get(i + 2)?, *buf.get(i + 7)? as usize);
+                if bits != 8 || !matches!(n, 1 | 3) || len != 8 + 3 * n {
+                    return None;
+                }
                 let h = u16::from_be_bytes([*buf.get(i + 3)?, *buf.get(i + 4)?]) as u32;
                 let w = u16::from_be_bytes([*buf.get(i + 5)?, *buf.get(i + 6)?]) as u32;
                 return (w >= 16 && h >= 16).then_some((w, h));
