@@ -48,6 +48,10 @@ else
   echo "warning: no face models in $models (tools/fetch-models.sh); the installers will ship without People" >&2
 fi
 
+# CI passes missing secrets as empty strings; electron-builder reads an empty CSC_LINK as a path.
+for v in CSC_LINK CSC_KEY_PASSWORD CSC_NAME APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+  [[ -n ${!v:-} ]] || unset "$v"
+done
 args=(--config electron-builder.yml --publish never)
 # Without a Developer ID, sign ad hoc so the app still opens on Apple silicon (with a warning).
 if [[ $os == mac && -z ${CSC_LINK:-}${CSC_NAME:-} ]]; then
