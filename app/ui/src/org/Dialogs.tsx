@@ -160,7 +160,7 @@ export function PathPrompt({ spec, onClose }: { spec: PathSpec; onClose: () => v
   );
 }
 
-/** Catalog settings: sidecar auto-write. */
+/** Catalog settings: sidecar auto-write and the map style. */
 export function SettingsDialog({ settings, onSave, onClose }: { settings: Settings; onSave: (s: Partial<Settings>) => void; onClose: () => void }) {
   const shown = (s?: string) => (s && s !== DEFAULT_MAP_STYLE ? s : "");
   const [style, setStyle] = useState(shown(settings.map_style));

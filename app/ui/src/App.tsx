@@ -295,7 +295,7 @@ export function App() {
           onError={() => setError("")}
         />
       </main>
-      {panels && (
+      {showPanels && (
         <aside className="right">
           <RightPanel
             marks={view?.count ? view.info[Math.min(focus, view.count - 1)] : null}
