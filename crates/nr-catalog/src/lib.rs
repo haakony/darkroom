@@ -19,6 +19,7 @@ mod stack_auto;
 pub mod stacks;
 pub mod text;
 pub mod view;
+mod view_more;
 
 pub use album_edit::{AlbumOut, AlbumsChanged};
 pub use edits::{EditsChanged, HistoryEntry};
@@ -227,6 +228,8 @@ mod tests;
 mod tests_albums;
 #[cfg(test)]
 mod tests_develop;
+#[cfg(test)]
+mod tests_filters;
 #[cfg(test)]
 mod tests_geo;
 #[cfg(test)]

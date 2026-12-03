@@ -4,7 +4,7 @@ import { countMatching, type Album } from "../api/org";
 import { LABEL_COLORS, LABELS } from "../library/marks";
 import { Modal } from "./Dialogs";
 import { KeywordInput, PathLabel } from "./KeywordField";
-import { filterToRules, newRule, RULE_NAMES, rulesToFilter, type Rule, type RuleKind } from "./smart";
+import { ADDABLE, filterToSmart, newRule, RULE_NAMES, smartToFilter, type Match, type Rule, type RuleKind } from "./smart";
 
 export interface SmartSpec {
   /** The album being edited, or none for a new one. */
@@ -22,7 +22,6 @@ interface Props {
   onClose: () => void;
 }
 
-const KINDS = Object.keys(RULE_NAMES) as RuleKind[];
 const FLAGS: [Flag, string][] = [
   ["pick", "⚑ Picked"],
   ["none", "Unflagged"],
@@ -41,13 +40,15 @@ function folderOptions(folders: Folder[]): [number, string][] {
   return out;
 }
 
-/** Smart album rules with a live count; every rule must hold (that is all the core's filter does). */
+/** Smart album rules with a live count, matched all together or any one of them. */
 export function SmartEditor({ spec, albums, folders, paths, onSave, onClose }: Props) {
   const [name, setName] = useState(spec.album?.name ?? "");
-  const [rules, setRules] = useState<Rule[]>(() => filterToRules(spec.initial));
+  const [start] = useState(() => filterToSmart(spec.initial));
+  const [match, setMatch] = useState<Match>(start.match);
+  const [rules, setRules] = useState<Rule[]>(start.rules);
   const [count, setCount] = useState<number | null>(null);
   const [err, setErr] = useState("");
-  const filter = rulesToFilter(rules);
+  const filter = smartToFilter(match, rules, start.kept);
   const key = JSON.stringify(filter);
   useEffect(() => {
     const ctl = new AbortController();
@@ -59,7 +60,21 @@ export function SmartEditor({ spec, albums, folders, paths, onSave, onClose }: P
   const set = (i: number, r: Rule) => setRules(rules.map((x, j) => (j === i ? r : x)));
   const folderOpts = folderOptions(folders);
   const albumOpts = albums.filter((a) => a.id !== spec.album?.id);
-  const unused = KINDS.filter((k) => !rules.some((r) => r.kind === k));
+  // "Any" ORs one sub-filter per rule, so a kind may repeat (camera A or camera B).
+  const unused = ADDABLE.filter((k) => match === "any" || !rules.some((r) => r.kind === k));
+  const kwChips = (r: Extract<Rule, { ids: number[] }>, i: number) => (
+    <>
+      {r.ids.map((id) => (
+        <span key={id} className="kw-chip">
+          <PathLabel path={paths.get(id) ?? `#${id}`} />
+          <button className="kw-x" onClick={() => set(i, { ...r, ids: r.ids.filter((x) => x !== id) })}>
+            ×
+          </button>
+        </span>
+      ))}
+      <KeywordInput paths={paths} create={false} placeholder="keyword…" onPick={(p) => p.id && !r.ids.includes(p.id) && set(i, { ...r, ids: [...r.ids, p.id] })} />
+    </>
+  );
 
   const editor = (r: Rule, i: number) => {
     switch (r.kind) {
@@ -104,17 +119,41 @@ export function SmartEditor({ spec, albums, folders, paths, onSave, onClose }: P
               <option value="any">is any of</option>
               <option value="all">is all of</option>
             </select>
-            {r.ids.map((id) => (
-              <span key={id} className="kw-chip">
-                <PathLabel path={paths.get(id) ?? `#${id}`} />
-                <button className="kw-x" onClick={() => set(i, { ...r, ids: r.ids.filter((x) => x !== id) })}>
-                  ×
-                </button>
-              </span>
-            ))}
-            <KeywordInput paths={paths} create={false} placeholder="keyword…" onPick={(p) => p.id && !r.ids.includes(p.id) && set(i, { ...r, ids: [...r.ids, p.id] })} />
+            {kwChips(r, i)}
           </>
         );
+      case "keywordNot":
+        return (
+          <>
+            <span className="dim">is none of</span>
+            {kwChips(r, i)}
+          </>
+        );
+      case "date":
+        return (
+          <>
+            <span className="dim">from</span>
+            <input type="date" value={r.from} onChange={(e) => set(i, { ...r, from: e.target.value })} />
+            <span className="dim">to</span>
+            <input type="date" value={r.to} onChange={(e) => set(i, { ...r, to: e.target.value })} />
+          </>
+        );
+      case "camera":
+        return (
+          <>
+            <span className="dim">contains</span>
+            <input value={r.value} placeholder="e.g. X-T5 or iPhone" onChange={(e) => set(i, { ...r, value: e.target.value })} />
+          </>
+        );
+      case "location":
+        return (
+          <select value={String(r.value)} onChange={(e) => set(i, { ...r, value: e.target.value === "true" })}>
+            <option value="true">is set</option>
+            <option value="false">is not set</option>
+          </select>
+        );
+      case "area":
+        return <span className="dim">inside {r.bbox.map((v) => v.toFixed(3)).join(", ")} (west, south, east, north)</span>;
       case "folder":
         return (
           <>
@@ -166,10 +205,17 @@ export function SmartEditor({ spec, albums, folders, paths, onSave, onClose }: P
       <div className="modal-row">
         <input autoFocus value={name} placeholder="Smart album name" onChange={(e) => setName(e.target.value)} />
       </div>
-      <div className="modal-body dim">Photos matching all of these rules:</div>
+      <div className="modal-row dim">
+        Photos matching
+        <select value={match} onChange={(e) => setMatch(e.target.value as Match)}>
+          <option value="all">all</option>
+          <option value="any">any</option>
+        </select>
+        of these rules:
+      </div>
       <div className="rules">
         {rules.map((r, i) => (
-          <div key={r.kind} className="rule">
+          <div key={`${r.kind}-${i}`} className="rule">
             <span className="rule-name">{RULE_NAMES[r.kind]}</span>
             <div className="rule-edit">{editor(r, i)}</div>
             <button className="kw-x" title="Remove rule" onClick={() => setRules(rules.filter((_, j) => j !== i))}>
@@ -178,6 +224,7 @@ export function SmartEditor({ spec, albums, folders, paths, onSave, onClose }: P
           </div>
         ))}
         {!rules.length && <div className="dim rule">No rules: every photo matches.</div>}
+        {Object.keys(start.kept).length > 0 && <div className="dim rule">Plus conditions this editor can't show; they are kept as they are.</div>}
       </div>
       <div className="modal-row">
         <select

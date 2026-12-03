@@ -17,9 +17,24 @@ export interface Filter {
   /** Only stack tops and unstacked photos. */
   collapse_stacks?: boolean;
   missing?: boolean;
+  /** Only located photos inside [west, south, east, north]; west > east crosses 180°. */
+  bbox?: [number, number, number, number];
+  /** Only photos with (true) or without (false) a location. */
+  has_gps?: boolean;
+  /** Capture time range, inclusive, in camera-local seconds (stored as if UTC). */
+  time_min?: number;
+  time_max?: number;
+  /** Case-insensitive substring of the camera model. */
+  camera?: string;
+  /** Keyword ids none of which (nor a keyword below them) a photo may carry. */
+  keywords_not?: number[];
+  /** Only the members of this stack, top first; ignores `collapse_stacks`. */
+  stack?: number;
+  /** Photos passing at least one of these filters; an empty list matches nothing. */
+  any?: Filter[];
 }
 
-export type Extra = "aspect" | "burst" | "stack";
+export type Extra = "aspect" | "burst" | "stack" | "missing";
 
 export interface ViewSpec {
   filter: Filter;
@@ -46,6 +61,8 @@ export interface ViewData {
   burst?: Uint32Array;
   /** Photos in each photo's stack, 0 when unstacked. */
   stack?: Uint32Array;
+  /** 1 where the photo's file is missing. */
+  missing?: Uint32Array;
 }
 
 export interface Folder {
@@ -61,6 +78,17 @@ export interface Root {
   id: number;
   path: string;
   photos: number;
+  /** The folder is reachable now; absent from cores that predate it. */
+  online?: boolean;
+}
+
+/** A place name from the GeoNames cities table. */
+export interface Place {
+  city: string;
+  admin1: string | null;
+  country: string;
+  /** ISO 3166-1 alpha-2. */
+  cc: string;
 }
 
 export interface PhotoInfo {
@@ -80,6 +108,7 @@ export interface PhotoInfo {
   focal: number | null;
   gps_lat: number | null;
   gps_lon: number | null;
+  place?: Place | null;
   rating: number;
   flag: Flag;
   label: number;
@@ -201,7 +230,7 @@ export async function postMarks(ids: number[], change: MarkChange): Promise<Chan
   return (await (await ok(await fetch("/api/marks", json({ ids, change })))).json()).changed;
 }
 
-export type HistoryKind = "marks" | "keywords" | "album";
+export type HistoryKind = "marks" | "keywords" | "album" | "gps" | "edit";
 
 /** Undo or redo the last change; `changed` is null when there is nothing to undo or redo. */
 export async function postHistory(which: "undo" | "redo"): Promise<{ kind: HistoryKind | null; changed: unknown[] | null }> {
@@ -220,3 +249,116 @@ declare global {
     nr?: { pickFolders(): Promise<string[]>; pickFile?(): Promise<string | null>; reveal(path: string): Promise<void> };
   }
 }
+
+/** One map cluster: its centre, size, the photo when it holds one, a sample photo and extent. */
+export interface Cluster {
+  lat: number;
+  lon: number;
+  count: number;
+  id?: number;
+  sample: number;
+  /** West, south, east, north. */
+  bbox: [number, number, number, number];
+}
+
+export interface Clusters {
+  z: number;
+  /** Located photos in the box passing the filter. */
+  total: number;
+  /** Photos passing the filter that have no location. */
+  unplaced: number;
+  clusters: Cluster[];
+}
+
+/** Clusters of the filter's located photos at zoom `z` (256 px tiles) inside `bbox`. */
+export async function fetchClusters(filter: Filter, z: number, bbox: [number, number, number, number], signal?: AbortSignal): Promise<Clusters> {
+  return (await ok(await fetch("/api/geo/clusters", { ...json({ filter, z, bbox }), signal }))).json();
+}
+
+/** Moves photos to a place (undoable); null lat and lon remove their location. */
+export async function placePhotos(ids: number[], lat: number | null, lon: number | null): Promise<unknown[]> {
+  return (await (await ok(await fetch("/api/geo/place", json({ ids, lat, lon })))).json()).changed;
+}
+
+/** The place name a photo dropped at lat, lon would get, or null. */
+export async function lookupPlace(lat: number, lon: number, signal?: AbortSignal): Promise<Place | null> {
+  return (await ok(await fetch(`/api/geo/lookup?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`, { signal }))).json();
+}
+
+export const placeName = (p: Place | null | undefined) => (p ? [p.city, p.admin1, p.country].filter(Boolean).join(", ") : "");
+
+/** Default MapLibre style when the core predates the `map_style` setting. */
+export const DEFAULT_MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";
+
+/** The `map_style` catalog setting (`GET /api/settings`). */
+export async function fetchMapStyle(): Promise<string> {
+  const r = await fetch("/api/settings");
+  return (r.ok && (await r.json()).map_style) || DEFAULT_MAP_STYLE;
+}
+
+/** Saves `map_style`; blank restores the default. Returns the style now in force. */
+export async function saveMapStyle(style: string): Promise<string> {
+  const r = await ok(await fetch("/api/settings", { ...json({ map_style: style }), method: "PUT" }));
+  return (await r.json()).map_style ?? DEFAULT_MAP_STYLE;
+}
+
+/** `{"type":"job","kind":"import"}` progress of a Lightroom catalog import. */
+export interface ImportEvent {
+  type: "job";
+  kind: "import";
+  job: number;
+  phase: ImportPhase;
+  state: ImportState;
+  done: number;
+  total: number;
+  dry_run: boolean;
+}
+export type ImportPhase = "read" | "roots" | "index" | "apply" | "done";
+export type ImportState = "running" | "done" | "failed";
+
+export interface ImportJob {
+  job: number;
+  path: string;
+  dry_run: boolean;
+  state: ImportState;
+  phase: ImportPhase;
+  done: number;
+  total: number;
+  error: string | null;
+  summary: ImportSummary | null;
+}
+
+/** What an import did, or with `dry_run` would do (`crates/nr-lrcat/src/summary.rs`). */
+export interface ImportSummary {
+  dry_run: boolean;
+  catalog: string;
+  version: string;
+  roots: { lr_path: string; path: string; on_disk: boolean; id: number | null; status: "reused" | "added" | "new" }[];
+  files: {
+    images: number;
+    masters: number;
+    matched: number;
+    to_index: number;
+    missing: number;
+    unsupported: number;
+    not_indexed: number;
+    unmapped: { path: string; reason: string }[];
+  };
+  marks: { rated: number; picked: number; rejected: number; labelled: number; changed: number };
+  unknown_labels: { text: string; count: number }[];
+  keywords: { lr: number; created: number; existing: number; photos: number };
+  albums: { sets: number; manual: number; smart: number; created: number; reused: number; photos_added: number };
+  smart_skipped: { name: string; reason: string }[];
+  stacks: { lr: number; created: number; kept: number; skipped: number; collapsed: number };
+  virtual_copies: { count: number; names: string[]; in_collections: number; imported: boolean };
+  other_collections: string[];
+}
+
+/** Starts a Lightroom catalog import; throws the core's plain message when it refuses the file. */
+export async function startImport(path: string, dryRun: boolean): Promise<number> {
+  const r = await fetch("/api/import/lrcat", json({ path, dry_run: dryRun }));
+  if (!r.ok) throw new Error((await r.text()) || `${r.status}`);
+  return (await r.json()).job;
+}
+
+export const fetchImport = async (job: number): Promise<ImportJob> => (await ok(await fetch(`/api/import/lrcat/${job}`))).json();

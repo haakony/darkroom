@@ -1,6 +1,7 @@
 //! Builds synthetic catalogs for scale tests and times views against them.
 //! Usage: `gen-catalog make <dir> [count]`, `gen-catalog org|geo|bench <dir>`.
 
+mod filters;
 mod geo;
 mod org;
 
@@ -240,6 +241,7 @@ fn bench(dir: &Path) -> Result<()> {
     }
     org::bench(&mut cat, time_view)?;
     geo::bench(&cat, time_view);
+    filters::bench(&cat, time_view);
     let ids: Vec<u32> = cat.index.ids.iter().copied().take(1000).collect();
     let t = Instant::now();
     cat.set_marks(

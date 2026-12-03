@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Filter } from "../api/client";
-import { filterToRules, newRule, rulesToFilter, type Rule } from "./smart";
+import { dayToSeconds, filterToRules, filterToSmart, newRule, rulesToFilter, secondsToDay, smartToFilter, type Rule } from "./smart";
 
 describe("smart album rules", () => {
   it("turns rules into a filter", () => {
@@ -55,5 +55,70 @@ describe("smart album rules", () => {
       { kind: "keyword", ids: [2], mode: "all" },
       { kind: "folder", id: 3, recursive: false },
     ]);
+  });
+});
+
+describe("capture date, camera, keyword is not, location and match any", () => {
+  const day = (d: string) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 1000;
+
+  it("turns the new rules into filter fields", () => {
+    const rules: Rule[] = [
+      { kind: "date", from: "2024-06-01", to: "2024-06-30" },
+      { kind: "camera", value: " X-T5 " },
+      { kind: "keywordNot", ids: [4, 8] },
+      { kind: "location", value: false },
+      { kind: "area", bbox: [5, 60, 7, 63] },
+    ];
+    expect(rulesToFilter(rules)).toEqual({
+      time_min: day("2024-06-01"),
+      time_max: day("2024-06-30") + 86_399,
+      camera: "X-T5",
+      keywords_not: [4, 8],
+      has_gps: false,
+      bbox: [5, 60, 7, 63],
+    });
+    expect(rulesToFilter([{ kind: "date", from: "", to: "2020-01-02" }])).toEqual({ time_max: day("2020-01-02") + 86_399 });
+    expect(rulesToFilter([newRule("date"), newRule("camera"), newRule("keywordNot")])).toEqual({});
+  });
+
+  it("reads them back, days from either end of the range", () => {
+    const f: Filter = { time_min: day("2023-12-31"), time_max: day("2024-01-05") + 86_399, camera: "iPhone", keywords_not: [3], has_gps: true, bbox: [1, 2, 3, 4] };
+    expect(filterToRules(f)).toEqual([
+      { kind: "keywordNot", ids: [3] },
+      { kind: "date", from: "2023-12-31", to: "2024-01-05" },
+      { kind: "camera", value: "iPhone" },
+      { kind: "location", value: true },
+      { kind: "area", bbox: [1, 2, 3, 4] },
+    ]);
+    expect(rulesToFilter(filterToRules(f))).toEqual(f);
+    expect(dayToSeconds("2024-02-30x")).toBeUndefined();
+    expect(secondsToDay(day("1999-07-04") + 3600)).toBe("1999-07-04");
+  });
+
+  it("drops view-only stack fields", () => {
+    expect(filterToRules({ stack: 3, collapse_stacks: true })).toEqual([]);
+    expect(filterToSmart({ stack: 3, rating_min: 2 })).toEqual({ match: "all", rules: [{ kind: "rating", op: "atLeast", value: 2 }], kept: {} });
+  });
+
+  it("matches any rule as one sub-filter each, kinds may repeat", () => {
+    const rules: Rule[] = [
+      { kind: "camera", value: "Canon" },
+      { kind: "camera", value: "Nikon" },
+      { kind: "rating", op: "exactly", value: 3 },
+      { kind: "text", value: " " },
+    ];
+    const f = smartToFilter("any", rules);
+    expect(f).toEqual({ any: [{ camera: "Canon" }, { camera: "Nikon" }, { rating_min: 3, rating_max: 3 }] });
+    expect(filterToSmart(f)).toEqual({ match: "any", rules: rules.slice(0, 3), kept: {} });
+    expect(smartToFilter("all", rules.slice(1))).toEqual({ camera: "Nikon", rating_min: 3, rating_max: 3 });
+    expect(smartToFilter("any", [newRule("keyword")])).toEqual({});
+  });
+
+  it("keeps an any it cannot show and saves it back", () => {
+    const f: Filter = { flags: ["pick"], any: [{ camera: "a", rating_min: 2 }, { labels: [1] }] };
+    const s = filterToSmart(f);
+    expect(s).toEqual({ match: "all", rules: [{ kind: "flag", values: ["pick"] }], kept: { any: f.any } });
+    expect(smartToFilter(s.match, s.rules, s.kept)).toEqual(f);
+    expect(filterToSmart({ any: [] }).kept).toEqual({ any: [] });
   });
 });

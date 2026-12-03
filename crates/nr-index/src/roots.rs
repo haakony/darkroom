@@ -12,6 +12,8 @@ pub struct RootInfo {
     pub id: u32,
     pub path: String,
     pub photos: u64,
+    /// The folder is there now (a disk not plugged in or a moved folder is not).
+    pub online: bool,
 }
 
 /// A path the user gave that cannot be a root; the message is shown as is.
@@ -98,8 +100,27 @@ pub fn list(cat: &Catalog) -> Result<Vec<RootInfo>> {
         .into_iter()
         .map(|(id, path)| RootInfo {
             id,
+            online: path.is_dir(),
             path: path.to_string_lossy().into_owned(),
             photos: per_root.get(&id).copied().unwrap_or(0),
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_root_whose_folder_is_gone_is_offline() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cat = Catalog::open(&dir.path().join("cat")).unwrap();
+        let photos = dir.path().join("photos");
+        std::fs::create_dir(&photos).unwrap();
+        let (id, _) = add(&mut cat, &canonical(photos.to_str().unwrap()).unwrap()).unwrap();
+        let listed = list(&cat).unwrap();
+        assert_eq!((listed[0].id, listed[0].online), (id, true));
+        std::fs::remove_dir(&photos).unwrap();
+        assert!(!list(&cat).unwrap()[0].online);
+    }
 }

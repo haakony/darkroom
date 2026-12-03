@@ -70,6 +70,18 @@ impl TextIndex {
         self.folders.insert(id, path.to_lowercase());
     }
 
+    /// One flag per row: true when the row's camera contains `needle`, ignoring case.
+    pub fn camera_hits(&self, needle: &str) -> Vec<bool> {
+        let needle = needle.to_lowercase();
+        let ok: Vec<bool> = self
+            .cameras
+            .iter()
+            .map(|c| !c.is_empty() && c.contains(&needle))
+            .collect();
+        let hit = |c: u32| ok.get(c as usize).copied().unwrap_or(false);
+        self.camera.iter().map(|&c| hit(c)).collect()
+    }
+
     /// One flag per row: true when `needle` occurs, ignoring case, in the row's file
     /// name, its folder path or its camera.
     pub fn matches(&self, needle: &str, folder_of: &[u32]) -> Vec<bool> {
@@ -128,5 +140,8 @@ mod tests {
         assert_eq!(t.matches("home", &folders), [true, true, false, true]);
         assert_eq!(t.matches("jpg\0img", &folders), [false; 4]);
         assert_eq!(t.matches("zzz", &folders), [false; 4]);
+        assert_eq!(t.camera_hits("ilce"), [true, false, false, false]);
+        assert_eq!(t.camera_hits("i"), [true, false, true, false]);
+        assert_eq!(t.camera_hits("canon"), [false; 4]);
     }
 }
