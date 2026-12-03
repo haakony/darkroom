@@ -72,7 +72,8 @@ fn refuses_what_it_cannot_say() {
     no(all(&[rule("keywords", "noneOf", "\"People\"")]));
     no(all(&[rule("keywords", "any", "\"Paris\"")]));
     no(all(&[rule("folder", "==", "\"/elsewhere\"")]));
-    no(all(&[rule("camera", "==", "\"X100\"")]));
+    no(all(&[rule("camera", "!=", "\"X100\"")]));
+    no(all(&[rule("camera", "any", "\"Canon 5D\"")]));
     no(all(&[rule("filename", "any", "\"a b\"")]));
     no(all(&[
         rule("filename", "any", "\"a\""),
@@ -81,15 +82,21 @@ fn refuses_what_it_cannot_say() {
     no(ctx_run(&format!(
         "{}{} combine = \"union\",",
         rule("rating", "==", "5"),
-        rule("pick", "==", "1")
+        rule("captureTime", "inLast", "30")
     )));
+    let group = |rules: &str, combine: &str| format!("{{ {rules} combine = \"{combine}\", }},");
+    let two = group(&rule("rating", "==", "1"), "union").repeat(2);
+    no(ctx_run(&format!("{two} combine = \"intersect\",")));
+    let mut deep = rule("rating", "==", "1");
+    for _ in 0..8 {
+        deep = group(&deep, "intersect");
+    }
+    no(ctx_run(&deep));
+    no(ctx_run("{ operation = \"==\", value = 1, },"));
     no(ctx_run(&format!(
         "{} combine = \"exclude\",",
         rule("rating", "==", "5")
     )));
-    let nested =
-        "{ { criteria = \"rating\", operation = \"==\", value = 1, }, combine = \"union\", },";
-    no(ctx_run(nested));
     no(translate(
         "s = {",
         &SmartCtx {
@@ -98,4 +105,46 @@ fn refuses_what_it_cannot_say() {
             fold_case: false,
         },
     ));
+}
+
+#[test]
+fn any_of_rules_and_camera_rules() {
+    let union = |rules: &[String]| ctx_run(&format!("{} combine = \"union\",", rules.concat()));
+    let c = all(&[rule("camera", "==", "\"X100V\""), rule("rating", ">=", "3")]);
+    assert_eq!(c, Ok(json!({"camera": "X100V", "rating_min": 3})));
+    let c = all(&[rule("camera", "any", "\"Canon\"")]);
+    assert_eq!(c, Ok(json!({"camera": "Canon"})));
+    let u = union(&[rule("rating", "==", "5"), rule("pick", "==", "1")]);
+    let five = json!({"rating_min": 5, "rating_max": 5});
+    assert_eq!(u, Ok(json!({"any": [five, {"flags": ["pick"]}]})));
+    let u = union(&[rule("pick", "!=", "1"), rule("pick", "==", "-1")]);
+    assert_eq!(
+        u,
+        Ok(json!({"flags": ["none", "reject"]})),
+        "flags fold into one list"
+    );
+    let u = union(&[
+        rule("camera", "==", "\"X100\""),
+        rule("keywords", "words", "\"Norway\""),
+    ]);
+    assert_eq!(
+        u,
+        Ok(json!({"any": [{"camera": "X100"}, {"keywords": [1]}]}))
+    );
+    // Rating 5 and (picked or red): a nested "any of" group inside "all of".
+    let inner = format!(
+        "{{ {}{} combine = \"union\", }},",
+        rule("pick", "==", "1"),
+        rule("labelText", "==", "\"Red\"")
+    );
+    let n = all(&[rule("rating", "==", "5"), inner]);
+    let any = json!([{"any": [{"flags": ["pick"]}, {"labels": [1]}]}]);
+    assert_eq!(n, Ok(json!({"rating_min": 5, "rating_max": 5, "any": any})));
+    let one =
+        "{ { criteria = \"rating\", operation = \"==\", value = 1, }, combine = \"union\", },";
+    let one = ctx_run(one);
+    assert_eq!(
+        one,
+        Ok(json!({"any": [{"rating_min": 1, "rating_max": 1}]}))
+    );
 }

@@ -138,8 +138,8 @@ fn dry_run_changes_nothing() {
         (6, 5, 1)
     );
     assert_eq!(s.keywords.created, 4);
-    assert_eq!((s.albums.created, s.albums.smart), (6, 3));
-    assert_eq!(s.smart_skipped.len(), 2);
+    assert_eq!((s.albums.created, s.albums.smart), (7, 4));
+    assert_eq!(s.smart_skipped.len(), 1);
     assert_eq!(s.virtual_copies.count, 1);
 }
 
@@ -200,7 +200,10 @@ fn imports_offline_catalog_then_again_without_duplicates() {
     assert_eq!(named("Red picks").count, 1);
     assert_eq!(named("August 13").count, 2);
     let skipped: Vec<_> = s.smart_skipped.iter().map(|k| k.name.as_str()).collect();
-    assert_eq!(skipped, ["Recent", "Mixed"]);
+    assert_eq!(skipped, ["Recent"]);
+    let mixed = named("Mixed").spec.clone().unwrap();
+    assert_eq!(mixed["any"].as_array().map(Vec::len), Some(2), "{mixed}");
+    assert_eq!(named("Mixed").count, 3, "c rated 5; a and x under Norway");
     assert_eq!(s.virtual_copies.names, ["a.jpg (Copy 1)"]);
     assert_eq!(s.virtual_copies.in_collections, 1);
 
@@ -215,7 +218,7 @@ fn imports_offline_catalog_then_again_without_duplicates() {
     let again = import(&mut r, false);
     assert_eq!(counts(&r.cat), before, "a second import adds nothing");
     assert!(again.roots.iter().all(|x| x.status == "reused"));
-    assert_eq!((again.albums.created, again.albums.reused), (0, 6));
+    assert_eq!((again.albums.created, again.albums.reused), (0, 7));
     assert_eq!((again.keywords.created, again.keywords.photos), (0, 0));
     assert_eq!((again.stacks.kept, again.marks.changed), (1, 0));
     assert_eq!(again.files.matched, 5);

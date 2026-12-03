@@ -173,7 +173,7 @@ async fn lightroom_import_dry_run_import_and_again() {
         .iter()
         .map(|k| k["name"].as_str().unwrap())
         .collect();
-    assert_eq!(skipped, ["Recent", "Mixed"]);
+    assert_eq!(skipped, ["Recent"], "\"any of\" Mixed is translated");
     assert_eq!(s["virtual_copies"]["names"], json!(["a.jpg (Copy 1)"]));
 
     let (kw, al) = (

@@ -15,44 +15,69 @@ pub struct SmartCtx<'a> {
 
 type Rule<'a> = &'a Lua;
 
+/// Deepest rule group nesting translated; `Filter.any` itself nests to depth 8.
+const MAX_GROUPS: usize = 6;
+
 pub fn translate(rules: &str, ctx: &SmartCtx) -> Result<Value, String> {
-    let body = rules.trim();
-    let v = lua::parse(body).ok_or("the rules could not be read")?;
+    let v = lua::parse(rules.trim()).ok_or("the rules could not be read")?;
+    group(&v, ctx, 0).map(Value::Object)
+}
+
+/// One rule group: "all of" rules fill one filter, "any of" rules become `any` sub-filters.
+fn group(v: &Lua, ctx: &SmartCtx, depth: usize) -> Result<Map<String, Value>, String> {
+    if depth > MAX_GROUPS {
+        return Err("rule groups nested this deep have no equivalent".into());
+    }
     let list = v.list();
-    if list.iter().any(|r| r.str("criteria").is_none()) {
-        return Err("nested rule groups have no equivalent".into());
+    if depth > 0 && list.is_empty() {
+        return Err("a rule without criteria has no equivalent".into());
     }
     let mut f = Map::new();
     match v.str("combine").unwrap_or("intersect") {
         "intersect" => {}
         "union" if list.len() <= 1 => {}
-        "union" => return union(list),
+        "union" => return union(list, ctx, depth),
         other => return Err(format!("\"{other}\" matching has no equivalent")),
     }
     for r in list {
-        rule(r, ctx, &mut f)?;
+        if r.str("criteria").is_some() {
+            rule(r, ctx, &mut f)?;
+        } else if f.contains_key("any") {
+            return Err("two nested rule groups in one group have no equivalent".into());
+        } else {
+            let sub = group(r, ctx, depth + 1)?;
+            f.insert("any".into(), json!([sub]));
+        }
     }
-    Ok(Value::Object(f))
+    Ok(f)
 }
 
-/// "Any rule" works only when every rule picks labels, or every rule picks flags.
-fn union(list: &[Lua]) -> Result<Value, String> {
-    let (mut labels, mut flags) = (vec![], vec![]);
+/// "Any of": one sub-filter per rule, folded into one list when every rule picks only
+/// labels, or only flags.
+fn union(list: &[Lua], ctx: &SmartCtx, depth: usize) -> Result<Map<String, Value>, String> {
+    let mut subs = Vec::new();
     for r in list {
-        if r.str("operation") != Some("==") {
-            return Err("\"any of\" rules have no equivalent here".into());
-        }
-        match r.str("criteria") {
-            Some("labelText" | "labelColor") => labels.push(label_of(r)?),
-            Some("pick") => flags.push(flag_of(num(r)?)?),
-            _ => return Err("\"any of\" rules have no equivalent here".into()),
+        subs.push(if r.str("criteria").is_some() {
+            let mut sub = Map::new();
+            rule(r, ctx, &mut sub)?;
+            sub
+        } else {
+            group(r, ctx, depth + 1)?
+        });
+    }
+    for key in ["labels", "flags"] {
+        if subs.iter().all(|s| s.len() == 1 && s.contains_key(key)) {
+            let mut all: Vec<Value> = vec![];
+            for v in subs.iter().filter_map(|s| s[key].as_array()).flatten() {
+                if !all.contains(v) {
+                    all.push(v.clone());
+                }
+            }
+            return Ok(Map::from_iter([(key.to_owned(), Value::Array(all))]));
         }
     }
-    match (labels.is_empty(), flags.is_empty()) {
-        (false, true) => Ok(json!({ "labels": labels })),
-        (true, false) => Ok(json!({ "flags": flags })),
-        _ => Err("\"any of\" rules have no equivalent here".into()),
-    }
+    let any = subs.into_iter().map(Value::Object).collect();
+    Ok(Map::from_iter([("any".to_owned(), Value::Array(any))]))
 }
 
 fn num(r: Rule) -> Result<f64, String> {
@@ -219,6 +244,16 @@ fn rule(r: Rule, ctx: &SmartCtx, f: &mut Map<String, Value>) -> Result<(), Strin
             };
             set_once(f, "folder", json!(id))?;
             f.insert("recursive".into(), recursive.into());
+        }
+        // "Is" becomes a substring match as well, so "X100" also keeps an X100V's photos.
+        "camera" => {
+            let model = text(r, "value")?;
+            let one = model.split_whitespace().count() == 1;
+            let contains = one && matches!(op, "any" | "all" | "words" | "contains");
+            if model.is_empty() || !(op == "==" || contains) {
+                return refuse();
+            }
+            set_once(f, "camera", json!(model))?;
         }
         "filename" | "all" => {
             let words = text(r, "value")?;
