@@ -777,7 +777,7 @@ dependencies = [
 
 [[package]]
 name = "gen-catalog"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "nr-catalog",
@@ -1726,7 +1726,7 @@ dependencies = [
 
 [[package]]
 name = "nr-catalog"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "flate2",
@@ -1740,7 +1740,7 @@ dependencies = [
 
 [[package]]
 name = "nr-faces"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "image",
@@ -1749,7 +1749,7 @@ dependencies = [
 
 [[package]]
 name = "nr-image"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "fast_image_resize",
@@ -1770,7 +1770,7 @@ dependencies = [
 
 [[package]]
 name = "nr-index"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "fast_image_resize",
@@ -1794,7 +1794,7 @@ dependencies = [
 
 [[package]]
 name = "nr-lrcat"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "nr-catalog",
@@ -1807,7 +1807,7 @@ dependencies = [
 
 [[package]]
 name = "nr-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -1834,7 +1834,7 @@ dependencies = [
 
 [[package]]
 name = "nr-xmp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "serde",

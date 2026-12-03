@@ -1,7 +1,7 @@
 {
   "name": "negative-room",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Photo library and light editor",
   "author": "Negative Room contributors <negative-room@users.noreply.github.com>",
   "type": "module",
