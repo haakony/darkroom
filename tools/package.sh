@@ -17,7 +17,8 @@ if [[ ${NR_SKIP_CORE:-0} != 1 ]]; then
   (cd "$repo" && cargo build --release --locked -p nr-server)
 fi
 cd "$app"
-[[ -d node_modules ]] || npm ci
+# npm writes node_modules/.package-lock.json on install; an older one means stale packages.
+[[ node_modules/.package-lock.json -nt package-lock.json ]] || npm ci
 npm run build:ui
 npm run build:electron
 
@@ -53,7 +54,12 @@ if [[ $os == mac && -z ${CSC_LINK:-}${CSC_NAME:-} ]]; then
   export CSC_IDENTITY_AUTO_DISCOVERY=false
   args+=(-c.mac.identity=- -c.mac.hardenedRuntime=false)
 fi
-npx electron-builder "${args[@]}" "$@"
+# fpm (deb, rpm) runs a bundled Ruby that needs libcrypt.so.1 (libxcrypt-compat on Fedora).
+if [[ $os == linux && $# -eq 0 ]] && ! ldconfig -p | grep -q 'libcrypt\.so\.1 '; then
+  echo "note: libcrypt.so.1 is missing, so only the AppImage is built (sudo dnf install libxcrypt-compat for deb and rpm)" >&2
+  args+=(--linux AppImage)
+fi
+npx --no-install electron-builder "${args[@]}" "$@"
 
 echo "installers in $app/release:"
 find "$app/release" -maxdepth 1 -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.exe' -o -name '*.dmg' \) \
