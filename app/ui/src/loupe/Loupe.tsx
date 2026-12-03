@@ -51,6 +51,7 @@ export function Loupe(p: ViewerProps) {
         <Keys k="←→">step</Keys>
         <Keys k="Space">zoom</Keys>
         <Keys k="I">info</Keys>
+        <Keys k="F">faces</Keys>
         <Keys k="0–5 P X U">mark</Keys>
         <Keys k="Esc">grid</Keys>
       </Bar>
