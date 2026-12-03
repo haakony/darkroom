@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "description": "Photo library and light editor",
+  "author": "Negative Room contributors <negative-room@users.noreply.github.com>",
   "type": "module",
   "main": "electron/dist/main.js",
   "scripts": {
@@ -10,6 +11,7 @@
     "build:ui": "tsc -p ui && vite build --config ui/vite.config.ts",
     "build:electron": "tsc -p electron",
     "start": "npm run build:ui && npm run build:electron && electron .",
+    "dist": "bash ../tools/package.sh",
     "test": "vitest run --config ui/vite.config.ts"
   },
   "dependencies": {
@@ -23,6 +25,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.6.0",
+    "electron-builder": "26.18.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
