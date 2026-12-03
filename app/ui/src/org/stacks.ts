@@ -93,15 +93,3 @@ export function bandPart(bands: Band[], i: number): BandPart {
 
 /** The band holding i, if any. */
 export const bandOf = (bands: Band[], i: number): Band | undefined => bands.find((b) => i >= b.start && i < b.end);
-
-/** Candidate members of a stack of `count` around its top in an uncollapsed, time-sorted view:
- * neighbours with the same stack size, nearest first, within `window` places on either side. */
-export function memberCandidates(full: ViewData, topId: number, count: number, window = 64): number[] {
-  const at = indexOfId(full, topId);
-  if (at < 0 || !full.stack) return [];
-  const out: number[] = [];
-  for (let d = 1; d <= window; d++) {
-    for (const i of [at - d, at + d]) if (i >= 0 && i < full.count && full.stack[i] === count) out.push(i);
-  }
-  return out;
-}

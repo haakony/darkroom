@@ -91,6 +91,12 @@ export interface Place {
   cc: string;
 }
 
+/** A named person with a face on a photo. */
+export interface PhotoPerson {
+  id: number;
+  name: string;
+}
+
 export interface PhotoInfo {
   id: number;
   path: string;
@@ -120,6 +126,8 @@ export interface PhotoInfo {
   stack?: { id: number; top: number; count: number } | null;
   missing?: boolean;
   xmp?: "none" | "read" | "written" | "failed";
+  /** Named people on the photo; absent from cores without faces. */
+  people?: PhotoPerson[];
 }
 
 export interface MarkChange {

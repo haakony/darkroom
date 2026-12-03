@@ -24,6 +24,8 @@ export interface Settings {
   /** True when `NR_XMP_WRITE=0` turned auto-write off for this run, whatever the setting says. */
   xmp_env_off?: boolean;
   quick_keywords?: number[];
+  /** MapLibre style URL of the map view; saving blank restores the default. */
+  map_style?: string;
 }
 
 const call = async (url: string, method: string, body?: unknown) =>

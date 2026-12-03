@@ -1,4 +1,4 @@
-import type { Flag, MarkChange, PhotoInfo } from "../api/client";
+import { placeName, type Flag, type MarkChange, type PhotoInfo } from "../api/client";
 import { LABEL_COLORS, LABELS, flag, label, rating } from "./marks";
 
 interface Props {
@@ -115,6 +115,18 @@ export function RightPanel({ marks, count, info, onMark, keywords, onLocate, xmp
           <dd>{info.format.toUpperCase()}</dd>
           <dt>Folder</dt>
           <dd className="path">{info.path}</dd>
+          {info.place && (
+            <>
+              <dt>Place</dt>
+              <dd>{placeName(info.place)}</dd>
+            </>
+          )}
+          {!!info.people?.length && (
+            <>
+              <dt>People</dt>
+              <dd>{info.people.map((p) => p.name).join(", ")}</dd>
+            </>
+          )}
           {info.stack && (
             <>
               <dt>Stack</dt>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ViewData } from "../api/client";
-import { bandOf, bandPart, memberCandidates, unfold } from "./stacks";
+import { bandOf, bandPart, unfold } from "./stacks";
 
 const u32 = (a: number[]) => Uint32Array.from(a);
 
@@ -58,14 +58,5 @@ describe("unfolding stacks", () => {
     expect([0, 1, 2, 3, 4, 6].map((i) => bandPart(bands, i))).toEqual([null, "start", "mid", "end", null, "only"]);
     expect(bandOf(bands, 2)).toEqual({ start: 1, end: 4 });
     expect(bandOf(bands, 5)).toBeUndefined();
-  });
-});
-
-describe("finding members", () => {
-  it("looks nearest first at neighbours of the same stack size", () => {
-    const full: ViewData = { ...base, ids: u32([10, 11, 12, 13, 14, 15]), stack: u32([3, 3, 0, 3, 2, 3]) };
-    expect(memberCandidates(full, 11, 3)).toEqual([0, 3, 5]);
-    expect(memberCandidates(full, 11, 3, 1)).toEqual([0]);
-    expect(memberCandidates(full, 99, 3)).toEqual([]);
   });
 });

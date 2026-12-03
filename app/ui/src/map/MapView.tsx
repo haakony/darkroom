@@ -147,11 +147,6 @@ export default function MapView(p: ViewerProps) {
   return (
     <div className="mp-root">
       <div className="mp-bar">
-        {filter.bbox && (
-          <button className="mp-chip" title="Show photos from everywhere again" onClick={() => onSpec?.({ ...spec!, filter: { ...filter, bbox: undefined } })}>
-            Map area <span className="mp-x">×</span>
-          </button>
-        )}
         <span className="dim mp-counts">
           {clusters ? `${clusters.total.toLocaleString()} placed here · ${clusters.unplaced.toLocaleString()} without a location` : "Loading clusters…"}
         </span>

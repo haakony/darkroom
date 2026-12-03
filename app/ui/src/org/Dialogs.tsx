@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { DEFAULT_MAP_STYLE } from "../api/client";
 import type { Settings } from "../api/org";
 
 export type MenuItem = { label: string; hint?: string; disabled?: boolean; danger?: boolean; onClick: () => void } | "sep";
@@ -161,6 +162,10 @@ export function PathPrompt({ spec, onClose }: { spec: PathSpec; onClose: () => v
 
 /** Catalog settings: sidecar auto-write. */
 export function SettingsDialog({ settings, onSave, onClose }: { settings: Settings; onSave: (s: Partial<Settings>) => void; onClose: () => void }) {
+  const shown = (s?: string) => (s && s !== DEFAULT_MAP_STYLE ? s : "");
+  const [style, setStyle] = useState(shown(settings.map_style));
+  useEffect(() => setStyle(shown(settings.map_style)), [settings.map_style]);
+  const saveStyle = () => style.trim() !== shown(settings.map_style) && onSave({ map_style: style.trim() });
   return (
     <Modal title="Catalog settings" onClose={onClose}>
       <label className="setting">
@@ -174,8 +179,23 @@ export function SettingsDialog({ settings, onSave, onClose }: { settings: Settin
           {settings.xmp_env_off && <span className="err">Off for this session: NR_XMP_WRITE=0 is set, whatever this setting says.</span>}
         </span>
       </label>
+      <label className="setting style-setting">
+        <span>
+          <b>Map style URL</b>
+          <input
+            type="url"
+            value={style}
+            placeholder={DEFAULT_MAP_STYLE}
+            spellCheck={false}
+            onChange={(e) => setStyle(e.target.value)}
+            onBlur={saveStyle}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+          />
+          <span className="dim">A MapLibre style for the map view (M). Leave it blank for the default, OpenFreeMap, which needs no key.</span>
+        </span>
+      </label>
       <div className="modal-actions">
-        <button className="primary" onClick={onClose}>
+        <button className="primary" onClick={() => (saveStyle(), onClose())}>
           Done
         </button>
       </div>

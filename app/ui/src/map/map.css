@@ -9,8 +9,6 @@
   background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px; padding: 2px 10px; cursor: pointer;
 }
 .mp-toggle.on { border-color: var(--accent); background: #34435a; }
-.mp-chip { border-color: var(--accent) !important; background: #2a3a52 !important; }
-.mp-x { margin-left: 4px; color: var(--dim); }
 
 .mp-style { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .mp-style input { flex: 1; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; }

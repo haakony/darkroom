@@ -85,6 +85,12 @@ export function FilterBar({ spec, onSpec, onText, cellSize, onCellSize, kind, on
           />
         ))}
       </div>
+      {f.bbox && (
+        <button className="chip on area-chip" title="Show photos from everywhere again" onClick={() => set({ bbox: undefined })}>
+          <span className="ico">⌖</span>
+          <span className="txt">Map area</span> ×
+        </button>
+      )}
       {onSaveSmart && (
         <button className="chip save-smart" onClick={onSaveSmart} title="Save the current filter as a smart album">
           <span className="ico">⚙</span>
