@@ -96,7 +96,7 @@ fn one(
     let info = dev
         .cat
         .lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .photo(id)?
         .context("no such photo")?;
     let lin = nr_image::linear::load_linear(

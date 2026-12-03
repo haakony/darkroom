@@ -170,7 +170,11 @@ fn emit(st: &AppState, v: serde_json::Value) {
 pub fn group(st: &AppState) -> Result<u32> {
     let mut assigned = 0;
     loop {
-        let s = st.cat.lock().unwrap().cluster_faces()?;
+        let s = st
+            .cat
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .cluster_faces()?;
         assigned += s.assigned;
         if !s.more {
             break;
@@ -188,7 +192,11 @@ pub fn run_pass(
     pool: &rayon::ThreadPool,
     load: &dyn Fn() -> Result<Arc<dyn Analyse>>,
 ) -> Result<u64> {
-    let todo = st.cat.lock().unwrap().faces_todo()?;
+    let todo = st
+        .cat
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .faces_todo()?;
     let total = todo.len() as u64;
     if total == 0 {
         group(st)?;
@@ -249,6 +257,9 @@ fn scan_photo(st: &AppState, an: &dyn Analyse, id: u32, stamp: &str) -> Result<(
             None => Vec::new(),
         },
     };
-    st.cat.lock().unwrap().save_faces(id, stamp, &found)?;
+    st.cat
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .save_faces(id, stamp, &found)?;
     Ok(())
 }

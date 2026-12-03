@@ -43,7 +43,10 @@ async fn with_people<T: Serialize + Send + 'static>(
     f: impl FnOnce(&mut Catalog) -> anyhow::Result<T> + Send + 'static,
 ) -> Response {
     let st = st.clone();
-    let out = tokio::task::spawn_blocking(move || f(&mut st.cat.lock().unwrap())).await;
+    let out = tokio::task::spawn_blocking(move || {
+        f(&mut st.cat.lock().unwrap_or_else(|e| e.into_inner()))
+    })
+    .await;
     let out = match out {
         Ok(o) => o,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
@@ -192,7 +195,7 @@ async fn face_crop(State(st): St, Path(id): Path<u32>, Query(q): Query<CropIn>) 
     };
     let st2 = st.clone();
     let out = tokio::task::spawn_blocking(move || -> anyhow::Result<Option<Vec<u8>>> {
-        let Some(face) = st2.cat.lock().unwrap().face(id)? else {
+        let Some(face) = st2.cat.lock().unwrap_or_else(|e| e.into_inner()).face(id)? else {
             return Ok(None);
         };
         let Some(src) = st2.images.source(face.photo)? else {

@@ -188,3 +188,18 @@ async fn lookup_and_refusals() {
         StatusCode::UNPROCESSABLE_ENTITY
     );
 }
+
+#[tokio::test]
+async fn routes_survive_a_poisoned_catalog_lock() {
+    let (_d, st, app) = app();
+    let cat = st.cat.clone();
+    let _ = std::thread::spawn(move || {
+        let _held = cat.lock().unwrap();
+        panic!("poison the catalog lock");
+    })
+    .join();
+    assert!(st.cat.is_poisoned());
+    let wide = json!({ "z": 1.14, "bbox": [-229.5, -1.65, 120.3, 5.185] });
+    ok(&app, "POST", "/api/geo/clusters", Some(wide)).await;
+    ok(&app, "GET", "/api/settings", None).await;
+}

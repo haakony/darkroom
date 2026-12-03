@@ -37,7 +37,7 @@ struct SettingsIn {
 
 /// The settings routes; also applies the saved auto-write setting to the sidecar queue.
 pub fn routes(st: &Arc<AppState>) -> Router<Arc<AppState>> {
-    let saved = read(&st.cat.lock().unwrap()).map(|s| s.xmp_write);
+    let saved = read(&st.cat.lock().unwrap_or_else(|e| e.into_inner())).map(|s| s.xmp_write);
     match saved {
         Ok(on) => apply(st, on),
         Err(e) => tracing::warn!("could not read settings: {e:#}"),
@@ -173,7 +173,7 @@ mod tests {
         );
         assert!(!st.xmp.as_ref().unwrap().is_on());
         // A fresh router (as on the next start) reads the saved value back and applies it.
-        let saved = read(&st.cat.lock().unwrap()).unwrap();
+        let saved = read(&st.cat.lock().unwrap_or_else(|e| e.into_inner())).unwrap();
         assert!(!saved.xmp_write);
         send(&app, "PUT", Some(serde_json::json!({"xmp_write": true}))).await;
         assert!(st.xmp.as_ref().unwrap().is_on());

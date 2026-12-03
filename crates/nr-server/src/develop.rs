@@ -147,7 +147,7 @@ impl Develop {
         }));
         let d = Arc::downgrade(&dev);
         cat.lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .edits_changed
             .push(Box::new(move |ids: &[u32]| {
                 if let Some(d) = d.upgrade() {
@@ -179,7 +179,13 @@ impl Develop {
         if let Some(l) = self.luts.lock().unwrap().get(&id) {
             return Some(l.clone());
         }
-        let data = self.cat.lock().unwrap().lut_data(id).ok().flatten()?;
+        let data = self
+            .cat
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .lut_data(id)
+            .ok()
+            .flatten()?;
         let lut = match (data.kind.as_str(), data.data) {
             ("builtin", _) => nr_image::looks::builtin(id as usize - 1)?,
             ("hald", Some(bytes)) => nr_image::cube::parse_hald(&bytes).ok()?,

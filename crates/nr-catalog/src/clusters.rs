@@ -64,7 +64,13 @@ pub fn clusters(ix: &PhotoIndex, f: &Filter, zoom: f64, bbox: [f64; 4]) -> Clust
     };
     let cy0 = cell_of(mercator(b.north.min(MAX_LAT), 0.0).1);
     let cy1 = cell_of(mercator(b.south.max(-MAX_LAT), 0.0).1);
-    let width = (cx1 + cells - cx0) % cells + 1;
+    // A box crossing 180° whose west cell is not right of its east cell wraps the whole grid.
+    let wraps = !b.all_lon && b.west > b.east && cx1 >= cx0;
+    let width = if wraps {
+        cells
+    } else {
+        (cx1 + cells - cx0) % cells + 1
+    };
     let height = cy1.saturating_sub(cy0) + 1;
     let dense = width.checked_mul(height).filter(|&n| n <= DENSE_MAX);
     let mut grid: Vec<u32> = vec![u32::MAX; dense.unwrap_or(0) as usize];
@@ -81,7 +87,7 @@ pub fn clusters(ix: &PhotoIndex, f: &Filter, zoom: f64, bbox: [f64; 4]) -> Clust
             continue;
         }
         total += 1;
-        let col = (cell_of(g.mx[r]) + cells - cx0) % cells;
+        let col = ((cell_of(g.mx[r]) + cells - cx0) % cells).min(width - 1);
         let row = cell_of(g.my[r]).saturating_sub(cy0).min(height - 1);
         let slot = match dense {
             Some(_) => &mut grid[(row * width + col) as usize],
@@ -182,4 +188,55 @@ fn merge(mut accs: Vec<Acc>, cells: f64) -> Vec<Acc> {
         .filter(|(_, g)| !g)
         .map(|(a, _)| a)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clusters;
+    use crate::tests::fixture;
+    use crate::view::Filter;
+    use rusqlite::params;
+
+    #[test]
+    fn near_world_wide_boxes_across_180_keep_every_photo() {
+        let (_d, mut c) = fixture();
+        for i in 0..72u32 {
+            let (lat, lon) = ((i % 9) as f64 * 9.0 - 40.0, i as f64 * 5.0 - 177.5);
+            c.conn
+                .execute(
+                    "INSERT INTO photos (id, folder_id, file_name, file_size, file_mtime, format,
+                         capture_time, added_time, gps_lat, gps_lon)
+                     VALUES (?1, 1, 'g' || ?1 || '.jpg', 1, 0, 'jpeg', ?1, 0, ?2, ?3)",
+                    params![1000 + i, lat, lon],
+                )
+                .unwrap();
+        }
+        c.reload_index().unwrap();
+        let all = Filter::default();
+        let check = |z: f64, b: [f64; 4]| {
+            let got = clusters(&c.index, &all, z, b);
+            let sum: u32 = got.clusters.iter().map(|k| k.count).sum();
+            assert_eq!(sum, got.total, "z {z} box {b:?}");
+            let bx = crate::geo::LonLatBox::new(b);
+            let g = &c.index.geo;
+            let inside = (0..c.index.ids.len())
+                .filter(|&r| g.has(r) && bx.contains(g.lat[r] as f64, g.lon[r] as f64))
+                .count();
+            assert_eq!(got.total as usize, inside, "z {z} box {b:?}");
+        };
+        check(1.14, [-229.5, -1.65, 120.3, 5.185]);
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for _ in 0..200 {
+            let west = next() * 720.0 - 360.0;
+            let span = 300.0 + next() * 59.9;
+            let z = next() * 4.0;
+            check(z, [west, -60.0, west + span, 60.0]);
+        }
+    }
 }

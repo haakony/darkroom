@@ -61,9 +61,11 @@ async fn with_geo<T: serde::Serialize + Send + 'static>(
     f: impl FnOnce(&mut Catalog) -> anyhow::Result<T> + Send + 'static,
 ) -> Result<T, Response> {
     let st = st.clone();
-    let out = tokio::task::spawn_blocking(move || f(&mut st.cat.lock().unwrap()))
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())?;
+    let out = tokio::task::spawn_blocking(move || {
+        f(&mut st.cat.lock().unwrap_or_else(|e| e.into_inner()))
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())?;
     out.map_err(|e| {
         let status = match e.downcast_ref::<Refused>() {
             Some(Refused::Invalid(_)) => StatusCode::BAD_REQUEST,

@@ -67,7 +67,10 @@ pub async fn with_cat<T: Send + 'static>(
     f: impl FnOnce(&mut Catalog) -> anyhow::Result<T> + Send + 'static,
 ) -> Result<T, ApiError> {
     let st = st.clone();
-    Ok(tokio::task::spawn_blocking(move || f(&mut st.cat.lock().unwrap())).await??)
+    Ok(tokio::task::spawn_blocking(move || {
+        f(&mut st.cat.lock().unwrap_or_else(|e| e.into_inner()))
+    })
+    .await??)
 }
 
 #[derive(Serialize)]

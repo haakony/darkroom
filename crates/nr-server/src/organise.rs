@@ -56,10 +56,12 @@ async fn org<T: serde::Serialize + Send + 'static>(
     f: impl FnOnce(&mut Catalog) -> anyhow::Result<T> + Send + 'static,
 ) -> Reply {
     let st = st.clone();
-    let out = tokio::task::spawn_blocking(move || f(&mut st.cat.lock().unwrap()))
-        .await
-        .map_err(|e| OrgError(e.into()))?
-        .map_err(OrgError)?;
+    let out = tokio::task::spawn_blocking(move || {
+        f(&mut st.cat.lock().unwrap_or_else(|e| e.into_inner()))
+    })
+    .await
+    .map_err(|e| OrgError(e.into()))?
+    .map_err(OrgError)?;
     Ok(Json(
         serde_json::to_value(out).map_err(|e| OrgError(e.into()))?,
     ))

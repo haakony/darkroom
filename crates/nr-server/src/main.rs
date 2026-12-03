@@ -102,7 +102,10 @@ impl AppState {
             false => None,
         };
         if let Some(q) = &xmp {
-            cat.lock().unwrap().photos_changed.push(q.hook());
+            cat.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .photos_changed
+                .push(q.hook());
         }
         let faces = people::Faces::new(nr_faces::models::find());
         let opts = Options {
@@ -128,7 +131,7 @@ impl AppState {
 
     /// Re-scans every root whose folder is present, picking up changes made while closed.
     pub fn rescan_all(&self) -> Result<()> {
-        let roots = nr_index::roots::all(&self.cat.lock().unwrap())?;
+        let roots = nr_index::roots::all(&self.cat.lock().unwrap_or_else(|e| e.into_inner()))?;
         for (id, path) in roots {
             if path.is_dir() {
                 self.indexer.queue(id);
