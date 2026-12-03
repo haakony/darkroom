@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addPoint, curvePath, GAP, hitPoint, isLinear, movePoint, removePoint, spline } from "./curve";
+import { addPoint, curvePath, GAP, hitPoint, isLinear, movePoint, removePoint, spline } from "./curveMath";
 import type { Point } from "./doc";
 
 const line: Point[] = [

@@ -141,6 +141,8 @@ fn merges_another_apps_edit_before_writing() {
     assert_eq!(r.keywords(a), ["ours", "theirs"]);
 }
 
+// Makes a folder read-only through Unix permission bits.
+#[cfg(unix)]
 #[test]
 fn failures_are_events_and_leave_files_alone() {
     use std::os::unix::fs::PermissionsExt;

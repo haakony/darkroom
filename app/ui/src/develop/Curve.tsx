@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { addPoint, curvePath, hitPoint, isLinear, movePoint, removePoint } from "./curve";
+import { addPoint, curvePath, hitPoint, isLinear, movePoint, removePoint } from "./curveMath";
 import type { Point } from "./doc";
 import { histogramPath } from "./histogram";
 import { capture } from "./Stage";
