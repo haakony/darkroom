@@ -1,6 +1,7 @@
 //! The import, step by step, so a caller can index between adding roots and matching files
 //! and can take the catalog lock per step rather than for the whole import.
 
+use crate::folders::Choice;
 use crate::labels;
 use crate::paths::{self, Ours};
 use crate::read::{LrCatalog, LrImage};
@@ -31,6 +32,8 @@ pub struct Importer<'a> {
     pub(crate) roots: HashMap<i64, (PathBuf, bool, Option<u32>)>,
     /// Per Lightroom master image.
     pub(crate) targets: HashMap<i64, Target>,
+    /// What to do with Lightroom folders, by folded folder key (see `choose`).
+    pub(crate) choices: HashMap<String, Choice>,
     /// Further copies of the same shot matched by name and time; they get its marks too.
     pub(crate) also: HashMap<i64, Vec<u32>>,
     pub(crate) ours: Option<Ours>,
@@ -53,6 +56,7 @@ impl<'a> Importer<'a> {
             summary,
             roots: HashMap::new(),
             targets: HashMap::new(),
+            choices: HashMap::new(),
             also: HashMap::new(),
             ours: None,
         }
@@ -86,6 +90,20 @@ impl<'a> Importer<'a> {
                 status,
             });
         }
+        // A chosen folder outside every root becomes a root, indexed before matching.
+        for c in self.choices.values() {
+            let Choice::To(dir) = c else { continue };
+            let known = nr_index::roots::all(cat)?
+                .iter()
+                .any(|(_, p)| dir.starts_with(p));
+            if known || self.dry || !dir.is_dir() {
+                continue;
+            }
+            let id = nr_index::roots::add(cat, dir)?.0;
+            if !index.contains(&id) {
+                index.push(id);
+            }
+        }
         Ok(index)
     }
 
@@ -98,9 +116,22 @@ impl<'a> Importer<'a> {
         let s = &mut self.summary.files;
         s.images = self.lr.images.len() as u64;
         let mut absent = Vec::new();
+        let lr_roots = crate::folders::root_paths(self.lr);
         for img in self.lr.images.iter().filter(|i| i.master.is_none()) {
             s.masters += 1;
-            let Some(path) = paths::image_path(img, &located) else {
+            let folder = crate::folders::lr_folder(&lr_roots, img);
+            let path = match self
+                .choices
+                .get(&paths::key(folder.as_deref().unwrap_or(""), true))
+            {
+                Some(Choice::Skip) => {
+                    s.skipped += 1;
+                    continue;
+                }
+                Some(Choice::To(dir)) => Some(dir.join(&img.file_name)),
+                None => paths::image_path(img, &located),
+            };
+            let Some(path) = path else {
                 continue;
             };
             let shown = path.to_string_lossy().into_owned();
@@ -197,6 +228,7 @@ impl<'a> Importer<'a> {
     /// Every step after indexing, in order.
     pub fn finish(&mut self, cat: &mut Catalog) -> Result<()> {
         self.match_files(cat)?;
+        self.folders();
         self.marks(cat)?;
         self.keywords(cat)?;
         self.albums(cat)?;

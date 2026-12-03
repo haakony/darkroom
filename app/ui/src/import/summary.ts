@@ -1,4 +1,4 @@
-import type { ImportJob, ImportSummary } from "../api/client";
+import type { FolderChoices, ImportFolder, ImportJob, ImportSummary, SavedCatalog } from "../api/client";
 
 /** Longest lists the core keeps in a summary (`LIST_CAP` in nr-lrcat); counts stay exact. */
 export const LIST_CAP = 500;
@@ -34,7 +34,7 @@ export function shortPath(p: string, max = 46): string {
   return `…${out ? sep + out : p.slice(-(max - 1))}`;
 }
 
-const STEPS =["matching files", "marks", "keywords", "albums", "stacks", "finishing"];
+const STEPS = ["matching files", "folders", "marks", "keywords", "albums", "stacks", "finishing"];
 
 /** One line of progress for a running job. */
 export function phaseText(j: Pick<ImportJob, "phase" | "done" | "total" | "dry_run">): string {
@@ -92,6 +92,7 @@ export function summarySections(s: ImportSummary): Section[] {
       ...(dry && f.to_index ? [{ label: "To index first", value: n(f.to_index) }] : []),
       ...(f.missing ? [{ label: "Missing on disk (kept as missing photos)", value: n(f.missing), warn: true }] : []),
       ...(f.left_out ? [{ label: "Not found anywhere (left out)", value: n(f.left_out), warn: true }] : []),
+      ...(f.skipped ? [{ label: "In folders you skipped", value: n(f.skipped) }] : []),
       ...(f.unsupported ? [{ label: "Formats we can't show (left out)", value: n(f.unsupported), warn: true }] : []),
       ...(f.not_indexed ? [{ label: "On disk but not indexed", value: n(f.not_indexed), warn: true }] : []),
     ],
@@ -173,4 +174,46 @@ export function headline(s: ImportSummary): string {
   const f = s.files;
   if (s.dry_run) return `Ready to import ${plural(f.images, "photo")} from ${s.catalog.split(/[\\/]/).pop()}: ${n(f.matched + f.to_index)} found on disk.`;
   return `Imported ${plural(f.images, "photo")}: ${n(f.matched)} matched, ${n(s.marks.changed)} with new marks, ${n(s.keywords.photos)} tagged.`;
+}
+
+const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+/** A saved catalog as a title (its date: backups share one file name) and a line under it. */
+export function catalogName(c: Pick<SavedCatalog, "path" | "modified">): { title: string; sub: string } {
+  const file = c.path.split(/[\\/]/).pop() ?? c.path;
+  return { title: c.modified ? DATE.format(new Date(c.modified * 1000)) : file, sub: file.replace(/\.lrcat$/i, "") };
+}
+
+/** The status line under a saved catalog. */
+export function catalogStatus(c: SavedCatalog): string {
+  if (!c.exists) return "File not reachable now";
+  if (c.imported) return `Imported ${DATE.format(new Date(c.imported * 1000))} · ${plural(c.changed ?? 0, "photo")} got marks`;
+  return "Not imported";
+}
+
+export interface FolderRow {
+  folder: ImportFolder;
+  /** What the person set for it now: a folder, null to skip, undefined for automatic. */
+  choice: string | null | undefined;
+  /** Share of its images found, 0 to 100. */
+  pct: number;
+  text: string;
+  warn: boolean;
+}
+
+/** A Lightroom folder's line: where its photos are, or what the person chose for it. */
+export function folderRow(f: ImportFolder, choices: FolderChoices): FolderRow {
+  const choice = f.lr in choices ? choices[f.lr] : undefined;
+  const pct = f.images ? Math.round((100 * f.found) / f.images) : 0;
+  const wanted = choice === undefined ? "auto" : choice === null ? "skipped" : "chosen";
+  const changed = wanted !== f.how;
+  let text: string;
+  if (choice === null) text = "Skipped";
+  else if (typeof choice === "string") text = changed ? `Look in ${choice} (preview again to see matches)` : f.to ?? `Nothing found in ${choice}`;
+  else if (changed) text = "Automatic (preview again to see matches)";
+  else if (!f.found) text = "Nothing found";
+  else text = f.to ?? "Found";
+  const rest = f.found - f.to_count;
+  if (choice !== null && !changed && f.to && rest > 0) text += ` · and ${n(rest)} elsewhere`;
+  return { folder: f, choice, pct, text, warn: choice !== null && !changed && f.found < f.images };
 }

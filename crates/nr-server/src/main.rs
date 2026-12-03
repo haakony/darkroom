@@ -5,6 +5,7 @@ mod files;
 mod geo;
 mod live;
 mod lrcat;
+mod lrcat_saved;
 mod online;
 mod organise;
 mod people;
@@ -21,6 +22,8 @@ mod tests_files;
 mod tests_geo;
 #[cfg(test)]
 mod tests_lrcat;
+#[cfg(test)]
+mod tests_lrcat_saved;
 #[cfg(test)]
 mod tests_online;
 #[cfg(test)]

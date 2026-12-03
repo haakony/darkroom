@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ImportSummary } from "../api/client";
-import { headline, phaseText, progress, shortPath, summarySections, unmappedGroups } from "./summary";
+import { catalogName, catalogStatus, folderRow, headline, phaseText, progress, shortPath, summarySections, unmappedGroups } from "./summary";
 
 function summary(dry: boolean): ImportSummary {
   return {
@@ -20,6 +20,7 @@ function summary(dry: boolean): ImportSummary {
       to_index: 100,
       missing: 60,
       left_out: 0,
+      skipped: 0,
       unsupported: 20,
       not_indexed: 0,
       unmapped: [
@@ -28,6 +29,7 @@ function summary(dry: boolean): ImportSummary {
         { path: "/media/photos/c.mov", reason: "unsupported" },
       ],
     },
+    folders: [],
     marks: { rated: 300, picked: 40, rejected: 12, labelled: 25, changed: dry ? 0 : 280 },
     unknown_labels: [{ text: "Approved", count: 3 }],
     keywords: { lr: 50, created: 30, existing: 20, photos: 700 },
@@ -92,6 +94,27 @@ describe("import summary", () => {
     expect(rows.find((r) => r.warn)).toEqual({ label: "Not found anywhere (left out)", value: "30", warn: true });
   });
 
+  it("names saved catalogs by date and says whether they were imported", () => {
+    const c = { path: "/backup/2025-08-15 1600/Lightroom Catalog-v13-3/Lightroom Catalog-v13-3.lrcat", modified: Date.UTC(2025, 7, 15, 14) / 1000 };
+    expect(catalogName(c)).toEqual({ title: "15 Aug 2025", sub: "Lightroom Catalog-v13-3" });
+    const saved = { ...c, images: 4887, rated: 259, picked: 415, labelled: 0, imported: null, changed: null, exists: true };
+    expect(catalogStatus(saved)).toBe("Not imported");
+    expect(catalogStatus({ ...saved, imported: Date.UTC(2026, 11, 3, 12) / 1000, changed: 515 })).toBe("Imported 3 Dec 2026 · 515 photos got marks");
+    expect(catalogStatus({ ...saved, exists: false })).toBe("File not reachable now");
+  });
+
+  it("words each Lightroom folder by where its photos are and what was chosen", () => {
+    const f = { lr: "D:/Lightroom_stuff/2024_04_21_sunde/10840421", images: 208, found: 208, rated: 11, to: "/share/Media/2024/2024_04_21_sunde/10840421", to_count: 162, sample: [1, 2], how: "auto" as const };
+    expect(folderRow(f, {})).toMatchObject({ pct: 100, text: "/share/Media/2024/2024_04_21_sunde/10840421 · and 46 elsewhere", warn: false });
+    const none = { ...f, found: 0, to: null, to_count: 0 };
+    expect(folderRow(none, {})).toMatchObject({ pct: 0, text: "Nothing found", warn: true });
+    expect(folderRow(none, { [f.lr]: null })).toMatchObject({ choice: null, text: "Skipped", warn: false });
+    expect(folderRow(none, { [f.lr]: "/mnt/x" }).text).toBe("Look in /mnt/x (preview again to see matches)");
+    const chosen = { ...f, how: "chosen" as const, to: "/mnt/x", to_count: 208 };
+    expect(folderRow(chosen, { [f.lr]: "/mnt/x" }).text).toBe("/mnt/x");
+    expect(folderRow(chosen, {}).text).toBe("Automatic (preview again to see matches)");
+  });
+
   it("shortens long folder paths from the start", () => {
     expect(shortPath("/media/photos")).toBe("/media/photos");
     expect(shortPath("/tmp/claude-1000/some-very-long-session-folder/w-map/lrfix/Photos", 30)).toBe("…/w-map/lrfix/Photos");
@@ -102,8 +125,8 @@ describe("import summary", () => {
   it("describes progress per phase", () => {
     expect(phaseText({ phase: "read", done: 0, total: 1, dry_run: true })).toBe("Reading the Lightroom catalog…");
     expect(phaseText({ phase: "index", done: 2, total: 5, dry_run: false })).toBe("Indexing folders: 2 of 5 done");
-    expect(phaseText({ phase: "apply", done: 2, total: 6, dry_run: true })).toBe("Checking keywords (3 of 6)");
-    expect(phaseText({ phase: "apply", done: 5, total: 6, dry_run: false })).toBe("Applying finishing (6 of 6)");
+    expect(phaseText({ phase: "apply", done: 1, total: 7, dry_run: true })).toBe("Checking folders (2 of 7)");
+    expect(phaseText({ phase: "apply", done: 6, total: 7, dry_run: false })).toBe("Applying finishing (7 of 7)");
     expect(progress({ phase: "read", done: 0, total: 1 })).toBe(0);
     expect(progress({ phase: "index", done: 1, total: 2 })).toBeCloseTo(0.45);
     expect(progress({ phase: "apply", done: 0, total: 0 })).toBeCloseTo(0.7);

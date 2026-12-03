@@ -1,6 +1,7 @@
 //! Imports a Lightroom Classic catalog (`.lrcat`), opened read-only; Adobe develop settings
 //! are not carried over. Layout of Lightroom 3-6 and Classic 7-14; 1 and 2 are refused.
 
+pub mod folders;
 pub mod importer;
 pub mod labels;
 pub mod lua;
@@ -28,5 +29,7 @@ pub use summary::Summary;
 mod tests;
 #[cfg(test)]
 mod tests_elsewhere;
+#[cfg(test)]
+mod tests_folders;
 #[cfg(test)]
 mod tests_smart;

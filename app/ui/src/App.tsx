@@ -5,7 +5,7 @@ import { LeftPanel } from "./LeftPanel";
 import { Compare, Cull, Loupe, Survey } from "./loupe";
 import { Develop } from "./develop";
 import { ExportDialog } from "./develop/ExportDialog";
-import { ImportDialog } from "./import";
+import { LightroomDialog } from "./import";
 import { MapView } from "./map";
 import { FilterBar } from "./library/FilterBar";
 import type { AnyLayout, LayoutKind } from "./library/geometry";
@@ -328,10 +328,10 @@ export function App() {
       )}
       {menu && <Menu {...menu} onClose={() => setMenu(null)} />}
       {dialog && "exportIds" in dialog && <ExportDialog ids={dialog.exportIds} onClose={close} />}
-      {dialog && "importLr" in dialog && <ImportDialog onClose={close} />}
+      {dialog && "importLr" in dialog && <LightroomDialog onClose={close} />}
       {dialog && "confirm" in dialog && <Confirm spec={dialog.confirm} onClose={close} />}
       {dialog && "path" in dialog && <PathPrompt spec={dialog.path} onClose={close} />}
-      {dialog && "settings" in dialog && <SettingsDialog settings={org.settings} onSave={org.saveSettings} onClose={close} />}
+      {dialog && "settings" in dialog && <SettingsDialog settings={org.settings} onSave={org.saveSettings} onClose={close} onLightroom={() => setDialog({ importLr: true })} />}
       {dialog && "smart" in dialog && <SmartEditor spec={dialog.smart} albums={org.albums} folders={folders} paths={org.paths} onSave={(name, f) => act.saveSmart(dialog.smart, name, f)} onClose={close} />}
       {dialog && "palette" in dialog && <Palette paths={org.paths} chips={kw.chips} targets={kwTargets} onToggle={(p) => act.toggleKeyword(kwIds, p, kw.chips)} onClose={close} />}
     </div>

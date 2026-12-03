@@ -59,10 +59,13 @@ pub struct Ours {
     /// Present photos by lower-case file name and capture time, with their path keys, for
     /// files Lightroom knew at another path (another computer, a renamed share).
     pub shots: HashMap<(String, i64), Vec<(u32, String)>>,
+    /// Each photo's folder id, and each folder's path as shown.
+    pub photo_dir: HashMap<u32, u32>,
+    pub dir_path: HashMap<u32, String>,
 }
 
 pub fn ours(cat: &Catalog, fold: bool) -> Result<Ours> {
-    let mut folders = Vec::new();
+    let (mut folders, mut dir_path, mut photo_dir) = (Vec::new(), HashMap::new(), HashMap::new());
     let mut dirs: HashMap<u32, PathBuf> = HashMap::new();
     let mut stmt = cat.conn.prepare(
         "SELECT f.id, r.path, f.rel_path FROM folders f JOIN roots r ON r.id = f.root_id",
@@ -82,6 +85,7 @@ pub fn ours(cat: &Catalog, fold: bool) -> Result<Ours> {
             Path::new(&root).join(rel)
         };
         folders.push((id, key(&p.to_string_lossy(), fold)));
+        dir_path.insert(id, p.to_string_lossy().into_owned());
         dirs.insert(id, p);
     }
     let (mut photos, mut shots) = (HashMap::new(), HashMap::<_, Vec<_>>::new());
@@ -101,6 +105,7 @@ pub fn ours(cat: &Catalog, fold: bool) -> Result<Ours> {
     for row in rows {
         let (id, folder, name, time, missing) = row?;
         let Some(d) = dirs.get(&folder) else { continue };
+        photo_dir.insert(id, folder);
         let k = key(&d.join(&name).to_string_lossy(), fold);
         if let (Some(t), false) = (time, missing) {
             shots
@@ -114,6 +119,8 @@ pub fn ours(cat: &Catalog, fold: bool) -> Result<Ours> {
         photos,
         folders,
         shots,
+        photo_dir,
+        dir_path,
     })
 }
 

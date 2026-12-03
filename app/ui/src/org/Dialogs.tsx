@@ -45,11 +45,11 @@ export function Menu({ x, y, items, onClose }: { x: number; y: number; items: Me
 }
 
 /** Modal frame: Escape cancels, keys never reach the grid or a viewer behind it. */
-export function Modal({ title, children, onClose, wide }: { title: string; children: React.ReactNode; onClose: () => void; wide?: boolean }) {
+export function Modal({ title, children, onClose, wide, huge }: { title: string; children: React.ReactNode; onClose: () => void; wide?: boolean; huge?: boolean }) {
   return (
     <div className="modal-back" onMouseDown={onClose}>
       <div
-        className={`modal${wide ? " wide" : ""}`}
+        className={`modal${wide ? " wide" : ""}${huge ? " huge" : ""}`}
         role="dialog"
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
@@ -161,7 +161,7 @@ export function PathPrompt({ spec, onClose }: { spec: PathSpec; onClose: () => v
 }
 
 /** Catalog settings: sidecar auto-write and the map style. */
-export function SettingsDialog({ settings, onSave, onClose }: { settings: Settings; onSave: (s: Partial<Settings>) => void; onClose: () => void }) {
+export function SettingsDialog({ settings, onSave, onClose, onLightroom }: { settings: Settings; onSave: (s: Partial<Settings>) => void; onClose: () => void; onLightroom: () => void }) {
   const shown = (s?: string) => (s && s !== DEFAULT_MAP_STYLE ? s : "");
   const [style, setStyle] = useState(shown(settings.map_style));
   useEffect(() => setStyle(shown(settings.map_style)), [settings.map_style]);
@@ -194,6 +194,15 @@ export function SettingsDialog({ settings, onSave, onClose }: { settings: Settin
           <span className="dim">A MapLibre style for the map view (M). Leave it blank for the default, OpenFreeMap, which needs no key.</span>
         </span>
       </label>
+      <div className="setting">
+        <span>
+          <b>Lightroom catalogs</b>
+          <span className="dim">Bring ratings, picks, labels, keywords and collections over from Lightroom Classic catalogs, also ones made on another computer.</span>
+          <span>
+            <button onClick={() => (saveStyle(), onLightroom())}>Open Lightroom catalogs…</button>
+          </span>
+        </span>
+      </div>
       <div className="modal-actions">
         <button className="primary" onClick={() => (saveStyle(), onClose())}>
           Done

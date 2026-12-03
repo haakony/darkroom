@@ -13,6 +13,8 @@ pub struct Summary {
     pub version: String,
     pub roots: Vec<RootOut>,
     pub files: Files,
+    /// Per Lightroom folder, where its images were found; incomplete folders first.
+    pub folders: Vec<crate::folders::FolderOut>,
     pub marks: Marks,
     /// Label texts with no known colour, kept as no label.
     pub unknown_labels: Vec<Count>,
@@ -58,6 +60,8 @@ pub struct Files {
     pub missing: u64,
     /// Found nowhere and left out, when missing photos are not kept.
     pub left_out: u64,
+    /// In folders the person chose to skip.
+    pub skipped: u64,
     /// Formats we cannot show (videos, PSD...), left out.
     pub unsupported: u64,
     /// On disk but not found among our photos after indexing.

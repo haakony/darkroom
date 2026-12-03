@@ -11,6 +11,7 @@ use axum::{
     routing::{get, post},
 };
 use nr_catalog::Catalog;
+use nr_lrcat::folders::Choice;
 use nr_lrcat::{Importer, Summary};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -56,6 +57,9 @@ struct StartIn {
     /// Keep images found nowhere as missing photos; on unless turned off.
     #[serde(default = "yes")]
     keep_missing: bool,
+    /// Lightroom folder (as the summary's `folders` show it) to a folder here, or null to skip.
+    #[serde(default)]
+    choices: HashMap<String, Option<String>>,
 }
 
 fn yes() -> bool {
@@ -88,7 +92,7 @@ async fn start(State(st): St, Json(b): Json<StartIn>) -> Result<Response, ApiErr
     std::thread::Builder::new()
         .name(format!("nr-lrcat-{id}"))
         .spawn(move || {
-            let out = run(&st, id, &path, b.dry_run, b.keep_missing);
+            let out = run(&st, id, &path, &b);
             let mut j = jobs();
             let Some(job) = j.get_mut(&id) else { return };
             match out {
@@ -128,17 +132,19 @@ fn progress(st: &AppState, id: u32, phase: &'static str, done: u64, total: u64) 
     }
 }
 
-fn run(
-    st: &AppState,
-    id: u32,
-    path: &std::path::Path,
-    dry: bool,
-    keep_missing: bool,
-) -> anyhow::Result<Summary> {
+fn run(st: &AppState, id: u32, path: &std::path::Path, b: &StartIn) -> anyhow::Result<Summary> {
+    let dry = b.dry_run;
     progress(st, id, "read", 0, 1);
     let lr = nr_lrcat::read(path)?;
     let mut imp = Importer::new(&lr, dry);
-    imp.keep_missing = keep_missing;
+    imp.keep_missing = b.keep_missing;
+    for (lr, to) in &b.choices {
+        let c = match to {
+            Some(dir) => Choice::To(dir.trim().into()),
+            None => Choice::Skip,
+        };
+        imp.choose(lr, c);
+    }
     progress(st, id, "roots", 0, lr.roots.len() as u64);
     let lock = || st.cat.lock().unwrap_or_else(|e| e.into_inner());
     let index = imp.roots(&mut lock())?;
@@ -153,8 +159,12 @@ fn run(
         }
     }
     type Step<'a> = fn(&mut Importer<'a>, &mut Catalog) -> anyhow::Result<()>;
-    let steps: [Step; 5] = [
+    let steps: [Step; 6] = [
         Importer::match_files,
+        |imp, _| {
+            imp.folders();
+            Ok(())
+        },
         Importer::marks,
         Importer::keywords,
         Importer::albums,
@@ -169,6 +179,8 @@ fn run(
         let changed = imp.summary.files.matched + imp.summary.files.missing;
         let msg = json!({ "type": "photos", "added": 0, "changed": changed });
         let _ = st.events.send(msg.to_string());
+        let key = path.to_string_lossy();
+        crate::lrcat_saved::imported(&lock(), &key, imp.summary.marks.changed)?;
     }
     Ok(imp.summary)
 }

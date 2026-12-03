@@ -51,7 +51,7 @@ fn apply(st: &AppState, on: bool) {
     }
 }
 
-fn ensure_table(cat: &Catalog) -> anyhow::Result<()> {
+pub(crate) fn ensure_table(cat: &Catalog) -> anyhow::Result<()> {
     cat.conn.execute(
         "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
         [],
@@ -59,7 +59,7 @@ fn ensure_table(cat: &Catalog) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn get_value<T: serde::de::DeserializeOwned>(
+pub(crate) fn get_value<T: serde::de::DeserializeOwned>(
     cat: &Catalog,
     key: &str,
 ) -> anyhow::Result<Option<T>> {
@@ -72,7 +72,11 @@ fn get_value<T: serde::de::DeserializeOwned>(
     Ok(raw.and_then(|s| serde_json::from_str(&s).ok()))
 }
 
-fn set_value<T: Serialize>(cat: &Catalog, key: &str, v: &T) -> anyhow::Result<()> {
+pub(crate) fn set_value<T: Serialize + ?Sized>(
+    cat: &Catalog,
+    key: &str,
+    v: &T,
+) -> anyhow::Result<()> {
     cat.conn.execute(
         "INSERT INTO settings (key, value) VALUES (?1, ?2)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",

@@ -33,6 +33,7 @@ pub fn router(state: Arc<AppState>, ui: Option<PathBuf>) -> Router {
     app = app.merge(crate::files::routes());
     app = app.merge(crate::geo::routes());
     app = app.merge(crate::lrcat::routes());
+    app = app.merge(crate::lrcat_saved::routes());
     app = app.merge(crate::develop::routes());
     app = app.merge(crate::people::routes());
     if let Some(dir) = ui {

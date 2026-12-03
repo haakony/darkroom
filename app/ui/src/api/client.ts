@@ -356,10 +356,12 @@ export interface ImportSummary {
     to_index: number;
     missing: number;
     left_out: number;
+    skipped: number;
     unsupported: number;
     not_indexed: number;
     unmapped: { path: string; reason: string }[];
   };
+  folders: ImportFolder[];
   marks: { rated: number; picked: number; rejected: number; labelled: number; changed: number };
   unknown_labels: { text: string; count: number }[];
   keywords: { lr: number; created: number; existing: number; photos: number };
@@ -370,9 +372,46 @@ export interface ImportSummary {
   other_collections: string[];
 }
 
+/** Where one Lightroom folder's images were found (`crates/nr-lrcat/src/folders.rs`). */
+export interface ImportFolder {
+  lr: string;
+  images: number;
+  found: number;
+  rated: number;
+  to: string | null;
+  to_count: number;
+  sample: number[];
+  how: "auto" | "chosen" | "skipped";
+}
+
+/** Lightroom folder to a folder here, or null to skip it. */
+export type FolderChoices = Record<string, string | null>;
+
+/** A Lightroom catalog kept in the Lightroom window (`crates/nr-server/src/lrcat_saved.rs`). */
+export interface SavedCatalog {
+  path: string;
+  modified: number;
+  images: number;
+  rated: number;
+  picked: number;
+  labelled: number;
+  imported: number | null;
+  changed: number | null;
+  exists: boolean;
+}
+
+const catalogs = async (method: string, body?: object): Promise<SavedCatalog[]> => {
+  const r = await fetch("/api/import/catalogs", body ? { ...json(body), method } : { method });
+  if (!r.ok) throw new Error((await r.text()) || `${r.status}`);
+  return r.json();
+};
+export const listCatalogs = () => catalogs("GET");
+export const addCatalog = (path: string) => catalogs("POST", { path });
+export const removeCatalog = (path: string) => catalogs("DELETE", { path });
+
 /** Starts a Lightroom catalog import; throws the core's plain message when it refuses the file. */
-export async function startImport(path: string, dryRun: boolean, keepMissing = true): Promise<number> {
-  const r = await fetch("/api/import/lrcat", json({ path, dry_run: dryRun, keep_missing: keepMissing }));
+export async function startImport(path: string, dryRun: boolean, keepMissing = true, choices: FolderChoices = {}): Promise<number> {
+  const r = await fetch("/api/import/lrcat", json({ path, dry_run: dryRun, keep_missing: keepMissing, choices }));
   if (!r.ok) throw new Error((await r.text()) || `${r.status}`);
   return (await r.json()).job;
 }
