@@ -5,6 +5,7 @@ mod files;
 mod geo;
 mod live;
 mod lrcat;
+mod online;
 mod organise;
 mod people;
 mod settings;
@@ -20,6 +21,8 @@ mod tests_files;
 mod tests_geo;
 #[cfg(test)]
 mod tests_lrcat;
+#[cfg(test)]
+mod tests_online;
 #[cfg(test)]
 mod tests_organise;
 #[cfg(test)]
@@ -193,6 +196,7 @@ async fn main() -> Result<()> {
     state.rescan_all()?;
     geo::start_backfill(&state);
     people::start(&state);
+    online::start(&state);
     let app = api::router(state.clone(), args.ui);
     // The Electron shell waits for this exact line on stdout.
     println!("NR_CORE_READY {}", serde_json::json!({ "port": port }));

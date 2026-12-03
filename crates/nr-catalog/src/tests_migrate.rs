@@ -185,3 +185,29 @@ fn virtual_copies_carry_location_and_place() {
     drop(c);
     assert_eq!(fill_places(&cat).unwrap(), 0, "the copy needs no lookup");
 }
+
+#[test]
+fn migration_10_rescans_photos_recorded_without_faces() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("catalog.db");
+    let conn = Connection::open(&db).unwrap();
+    for sql in &schema::MIGRATIONS[..9] {
+        conn.execute_batch(sql).unwrap();
+    }
+    conn.execute_batch(
+        "PRAGMA user_version = 9;
+         INSERT INTO roots VALUES (1, '/p');
+         INSERT INTO folders VALUES (1, 1, NULL, '');
+         INSERT INTO photos (id, folder_id, file_name, file_size, file_mtime, format, added_time)
+             VALUES (1, 1, 'a.jpg', 1, 0, 'jpeg', 0), (2, 1, 'b.jpg', 1, 0, 'jpeg', 0);
+         INSERT INTO faces_done VALUES (1, '1:0', 0), (2, '1:0', 2);",
+    )
+    .unwrap();
+    drop(conn);
+    let conn = schema::open(&db).unwrap();
+    let left = count(
+        &conn,
+        "SELECT COUNT(*) * 100 + MIN(photo_id) FROM faces_done",
+    );
+    assert_eq!(left, 102, "only the photo with faces keeps its done marker");
+}

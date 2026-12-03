@@ -291,6 +291,9 @@ CREATE TABLE faces_done (
     found    INTEGER NOT NULL
 );
 "#,
+    // 10: before 0.1.1 the faces pass stored "no faces" for photos whose files were unreachable
+    // (an unmounted share); scan every no-face photo once more.
+    "DELETE FROM faces_done WHERE found = 0;",
 ];
 
 pub fn open(path: &std::path::Path) -> Result<Connection> {

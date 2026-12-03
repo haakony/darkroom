@@ -11,6 +11,7 @@ use anyhow::{Result, anyhow};
 use image::RgbImage;
 use nr_catalog::Catalog;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -40,6 +41,14 @@ pub struct Images {
     looks: Sender<Look>,
     events: EventSink,
     renderer: OnceLock<Renderer>,
+    /// Photos whose cached thumbnail failure was tried again this session.
+    retried: Mutex<HashSet<u32>>,
+}
+
+/// Whether a photo's file can be read at all; a failed decode of an unreachable file
+/// (an unmounted share, an unplugged disk) is not recorded as a broken photo.
+pub fn reachable(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok()
 }
 
 const THUMB_QUALITY: u8 = 80;
@@ -61,6 +70,7 @@ impl Images {
             looks: looks::spawn(&db, cat, events.clone())?,
             events,
             renderer: OnceLock::new(),
+            retried: Mutex::new(HashSet::new()),
         })
     }
 
@@ -110,13 +120,26 @@ impl Images {
         if let Some((ver, data)) = self.thumbs.get(src.id)?
             && ver == src.ver
         {
-            return Ok(data);
+            // A failure cached in an earlier session gets one more try: the file may have
+            // been unreachable then.
+            let mut retried = self.retried.lock().unwrap_or_else(|e| e.into_inner());
+            if data.is_some() || !retried.insert(src.id) {
+                return Ok(data);
+            }
         }
         match self.render(src, THUMB_EDGE) {
             Ok(img) => self.save_thumb(src, &img).map(Some),
+            Err(e) if !reachable(&src.path) => {
+                tracing::debug!("{} is unreachable: {e:#}", src.path.display());
+                Ok(None)
+            }
             Err(e) => {
                 tracing::warn!("cannot decode {}: {e:#}", src.path.display());
                 self.thumbs.put(src.id, src.ver, None)?;
+                self.retried
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(src.id);
                 Ok(None)
             }
         }
@@ -129,6 +152,10 @@ impl Images {
         }
         let img = match self.render(src, edge) {
             Ok(img) => img,
+            Err(e) if !reachable(&src.path) => {
+                tracing::debug!("{} is unreachable: {e:#}", src.path.display());
+                return Ok(None);
+            }
             Err(e) => {
                 tracing::warn!("cannot decode {}: {e:#}", src.path.display());
                 return Ok(None);

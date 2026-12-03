@@ -215,7 +215,7 @@ pub fn run_pass(
         st,
         json!({"type": "job", "kind": "faces", "done": 0, "total": total}),
     );
-    let done = AtomicU64::new(0);
+    let (done, skipped) = (AtomicU64::new(0), AtomicU64::new(0));
     let t = Instant::now();
     for chunk in todo.chunks(CHUNK) {
         while st.indexer.busy() {
@@ -225,8 +225,10 @@ pub fn run_pass(
         st.faces.set(|s| s.state = "running");
         pool.install(|| {
             chunk.par_iter().for_each(|(id, stamp)| {
-                if let Err(e) = scan_photo(st, an.as_ref(), *id, stamp) {
-                    tracing::warn!("faces on photo {id} failed: {e:#}");
+                match scan_photo(st, an.as_ref(), *id, stamp) {
+                    Ok(true) => {}
+                    Ok(false) => drop(skipped.fetch_add(1, Ordering::Relaxed)),
+                    Err(e) => tracing::warn!("faces on photo {id} failed: {e:#}"),
                 }
                 done.fetch_add(1, Ordering::Relaxed);
             })
@@ -240,20 +242,29 @@ pub fn run_pass(
         );
     }
     st.faces.set(|s| s.state = "idle");
+    let skipped = skipped.load(Ordering::Relaxed);
     tracing::info!(
         photos = total,
+        skipped,
         secs = t.elapsed().as_secs_f64(),
         "faces pass done"
     );
+    if skipped > 0 {
+        tracing::info!(
+            "{skipped} photos skipped: their files are unreachable; they are scanned once the folder is back"
+        );
+    }
     Ok(total)
 }
 
 /// Finds and stores the faces on one photo; an undecodable photo is stored with none.
-fn scan_photo(st: &AppState, an: &dyn Analyse, id: u32, stamp: &str) -> Result<()> {
+/// Returns false, storing nothing, when the file is unreachable, so a later pass retries it.
+fn scan_photo(st: &AppState, an: &dyn Analyse, id: u32, stamp: &str) -> Result<bool> {
     let found = match st.images.source(id)? {
-        None => return Ok(()),
+        None => return Ok(true),
         Some(src) => match unedited(&st.images, &src)? {
             Some(img) => an.faces(&img)?,
+            None if !src.synthetic && !nr_index::images::reachable(&src.path) => return Ok(false),
             None => Vec::new(),
         },
     };
@@ -261,5 +272,5 @@ fn scan_photo(st: &AppState, an: &dyn Analyse, id: u32, stamp: &str) -> Result<(
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .save_faces(id, stamp, &found)?;
-    Ok(())
+    Ok(true)
 }
