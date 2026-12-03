@@ -181,7 +181,8 @@ fn set_marks_updates_db_and_index_and_logs() {
     assert_eq!(n.len(), 2);
     let p = cat.photo(4).unwrap().unwrap();
     assert_eq!((p.rating, p.flag), (4, Flag::Reject));
-    assert_eq!(p.path, "/photos/c/IMG_1.jpg");
+    let want = std::path::Path::new("/photos").join("c").join("IMG_1.jpg");
+    assert_eq!(p.path, want.to_string_lossy());
     let ops: i64 = cat
         .conn
         .query_row("SELECT COUNT(*) FROM ops", [], |r| r.get(0))

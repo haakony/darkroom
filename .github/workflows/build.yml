@@ -30,7 +30,7 @@ jobs:
           vcpkg install libheif:x64-windows-static-md
           echo "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" >> $env:GITHUB_ENV
       - name: Core tests
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
       - name: Core release build
         run: cargo build --release --locked -p nr-server
       - uses: actions/setup-node@v4
