@@ -244,3 +244,23 @@ fn person_filter_follows_virtual_copies_and_rescans_keep_choices() {
     let fresh = crate::index::PhotoIndex::load(&cat.conn).unwrap();
     assert_eq!(fresh.people.photos_of(ann).count(), 4, "reload agrees");
 }
+
+#[test]
+fn match_any_sub_filters_honour_person() {
+    let (_d, cat, ann, bob) = two_people();
+    let sub = |p: u32| Filter {
+        person: Some(p),
+        ..Default::default()
+    };
+    let any = |subs: Vec<Filter>| ViewSpec {
+        filter: Filter {
+            any: Some(subs),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut both = ids(&cat, any(vec![sub(bob), sub(ann)]));
+    both.sort();
+    assert_eq!(both, [1, 2, 3]);
+    assert_eq!(ids(&cat, any(vec![sub(bob)])).len(), 2);
+}
