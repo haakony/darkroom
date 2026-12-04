@@ -1,5 +1,6 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { fullUrl, previewUrl, thumbUrl } from "../api/client";
+import { Loading } from "./common";
 import { thumbVers } from "../library/useCoreEvents";
 import { FaceOverlay } from "../people/FaceOverlay";
 import { useOverlay } from "../people/store";
@@ -31,6 +32,7 @@ export const Pane = forwardRef<PaneHandle, Props>(function Pane(p, ref) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [loaded, setLoaded] = useState({ preview: -1, full: -1 });
+  const done = (tier: "preview" | "full") => () => setLoaded((l) => ({ ...l, [tier]: p.id }));
   const [natural, setNatural] = useState<{ id: number; w: number; h: number } | null>(null);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
@@ -113,7 +115,8 @@ export const Pane = forwardRef<PaneHandle, Props>(function Pane(p, ref) {
             alt=""
             draggable={false}
             className={loaded.preview === p.id ? "on" : ""}
-            onLoad={() => setLoaded((l) => ({ ...l, preview: p.id }))}
+            onLoad={done("preview")}
+            onError={done("preview")}
           />
           {z && (
             <img
@@ -127,11 +130,14 @@ export const Pane = forwardRef<PaneHandle, Props>(function Pane(p, ref) {
                 setNatural({ id: p.id, w: im.naturalWidth, h: im.naturalHeight });
                 setLoaded((l) => ({ ...l, full: p.id }));
               }}
+              onError={done("full")}
             />
           )}
           {faces && <FaceOverlay id={p.id} aspect={p.aspect} />}
         </div>
       )}
+      {size.w > 0 && loaded.preview !== p.id && <Loading text="Loading photo…" />}
+      {z && loaded.preview === p.id && loaded.full !== p.id && <Loading text="Loading full size…" />}
       {p.children}
     </div>
   );

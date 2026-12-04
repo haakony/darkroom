@@ -28,6 +28,8 @@ export type Format = keyof typeof EXT;
 
 /** "IMG_0001.jpg" from "/x/IMG_0001.ARW". */
 export const stemOf = (fileName: string) => fileName.replace(/\.[^.]*$/, "");
+/** "ARW" from "IMG_0001.ARW": the extension an original keeps. */
+export const extOf = (fileName: string) => /\.([^.]*)$/.exec(fileName)?.[1] ?? "";
 
 /** The template with `token` inserted at the cursor (or appended), and the new cursor. */
 export function insertToken(template: string, token: string, at: number | null): [string, number] {

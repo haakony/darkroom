@@ -133,3 +133,13 @@ export function usePrefetch(view: ViewData, focus: number, urlFor: (id: number) 
     return () => clearTimeout(t);
   }, [view, focus]);
 }
+
+/** A corner badge while the real image loads; shown only after a short delay (styles.css). */
+export function Loading({ text }: { text: string }) {
+  return (
+    <div className="img-loading" role="status">
+      <span className="img-spin" />
+      {text}
+    </div>
+  );
+}

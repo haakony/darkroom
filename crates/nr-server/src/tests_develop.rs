@@ -283,6 +283,27 @@ async fn presets_luts_and_export() {
         (t.width(), t.height(), t.color()),
         (20, 15, image::ColorType::Rgb16)
     );
+
+    // Originals: the file byte for byte with its sidecar, once even with its virtual copy.
+    let shoot = dir.path().join("Shoot");
+    let side = if shoot.join("a.jpg.xmp").exists() {
+        "a.jpg.xmp"
+    } else {
+        std::fs::write(shoot.join("a.xmp"), b"<x:xmpmeta/>").unwrap();
+        "a.xmp"
+    };
+    let orig = dir.path().join("orig");
+    let req = json!({"ids": [a, v], "format": "original", "folder": orig});
+    let job = ok(&app, "POST", "/api/export", Some(req)).await["job"].clone();
+    let end = event(&mut rx, |e| {
+        e["type"] == "export" && e["job"] == job && e["done"] == 2
+    })
+    .await;
+    assert_eq!(end["failed"], 0);
+    let read = |p: std::path::PathBuf| std::fs::read(p).unwrap();
+    assert_eq!(read(orig.join("a.jpg")), read(shoot.join("a.jpg")));
+    assert_eq!(read(orig.join(side)), read(shoot.join(side)));
+    assert_eq!(std::fs::read_dir(&orig).unwrap().count(), 2);
     assert_eq!(
         call(
             &app,

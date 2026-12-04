@@ -4,6 +4,7 @@
 mod edit;
 mod export;
 mod library;
+mod original;
 mod render;
 
 use crate::AppState;

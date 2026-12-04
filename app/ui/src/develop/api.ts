@@ -69,7 +69,7 @@ export const virtualCopy = (id: number) => getJson<{ id: number }>(`/api/photos/
 
 export interface ExportReq {
   ids: number[];
-  format: Format;
+  format: Format | "original";
   quality?: number;
   long_edge?: number;
   folder: string;

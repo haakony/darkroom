@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { fetchPhoto } from "../api/client";
 import { Modal } from "../org/Dialogs";
 import { onDevEvent, startExport, type ExportReq } from "./api";
-import { dateOf, EXT, fileStem, insertToken, isAbsolute, NAME_PRESETS, stemOf, TOKENS, type Format } from "./exportName";
+import { dateOf, EXT, extOf, fileStem, insertToken, isAbsolute, NAME_PRESETS, stemOf, TOKENS, type Format } from "./exportName";
 import "./develop.css";
 
 type Prefs = Omit<ExportReq, "ids" | "long_edge" | "quality"> & { quality: number; long_edge: string };
+export type ExportKind = ExportReq["format"];
 const KEY = "nr.export";
 const DEFAULTS: Prefs = { format: "jpeg", quality: 90, long_edge: "", folder: "", name: "{name}", metadata: "all" };
 function loadPrefs(): Prefs {
@@ -23,9 +24,9 @@ interface Progress {
 }
 
 /** Export: settings, then progress from the core's export events, then the result. */
-export function ExportDialog({ ids, onClose }: { ids: number[]; onClose: () => void }) {
-  const [f, setF] = useState(loadPrefs);
-  const [sample, setSample] = useState<{ name: string; date: string } | null>(null);
+export function ExportDialog({ ids, format, onClose }: { ids: number[]; format?: ExportKind; onClose: () => void }) {
+  const [f, setF] = useState(() => ({ ...loadPrefs(), ...(format && { format }) }));
+  const [sample, setSample] = useState<{ name: string; date: string; ext: string } | null>(null);
   const [job, setJob] = useState<number | null>(null);
   const [prog, setProg] = useState<Progress | null>(null);
   const [error, setError] = useState("");
@@ -36,7 +37,7 @@ export function ExportDialog({ ids, onClose }: { ids: number[]; onClose: () => v
 
   useEffect(() => {
     if (!ids.length) return;
-    fetchPhoto(ids[0]).then((p) => setSample({ name: stemOf(p.file_name), date: dateOf(p.capture_time ?? Date.now() / 1000) }), () => {});
+    fetchPhoto(ids[0]).then((p) => setSample({ name: stemOf(p.file_name), date: dateOf(p.capture_time ?? Date.now() / 1000), ext: extOf(p.file_name) }), () => {});
   }, [ids]);
   // Listen before starting, so no early event is missed; keep each job's latest progress.
   useEffect(
@@ -85,8 +86,9 @@ export function ExportDialog({ ids, onClose }: { ids: number[]; onClose: () => v
     set({ name });
     requestAnimationFrame(() => el && (el.focus(), el.setSelectionRange(at, at)));
   };
-  const ext = EXT[f.format];
-  const preview = sample ? `${fileStem(f.name, sample.name, 1, ids.length, sample.date)}.${ext}` : "…";
+  const original = f.format === "original";
+  const ext = original ? (sample?.ext ?? "") : EXT[f.format as Format];
+  const preview = sample ? `${fileStem(f.name, sample.name, 1, ids.length, sample.date)}${ext && `.${ext}`}` : "…";
   const finished = prog && prog.done >= prog.total && job !== null;
   const n = ids.length;
 
@@ -120,6 +122,7 @@ export function ExportDialog({ ids, onClose }: { ids: number[]; onClose: () => v
             <option value="jpeg">JPEG</option>
             <option value="tiff">TIFF (16-bit)</option>
             <option value="png">PNG</option>
+            <option value="original">Original files (unchanged)</option>
           </select>
           {f.format === "jpeg" && (
             <>
@@ -129,8 +132,8 @@ export function ExportDialog({ ids, onClose }: { ids: number[]; onClose: () => v
             </>
           )}
         </div>
-        <label>Long edge</label>
-        <div className="modal-row">
+        {!original && <label>Long edge</label>}
+        {!original && <div className="modal-row">
           <input value={f.long_edge} placeholder="Full size" inputMode="numeric" onChange={(e) => set({ long_edge: e.currentTarget.value.replace(/\D/g, "") })} style={{ width: 110 }} />
           <span>px</span>
           {[2048, 3840].map((v) => (
@@ -139,7 +142,7 @@ export function ExportDialog({ ids, onClose }: { ids: number[]; onClose: () => v
             </button>
           ))}
           <button onClick={() => set({ long_edge: "" })}>Full</button>
-        </div>
+        </div>}
         <label>Folder</label>
         <div className="modal-row">
           <input value={f.folder} placeholder="/absolute/path/to/folder" onChange={(e) => set({ folder: e.currentTarget.value })} style={{ flex: 1 }} />
@@ -164,14 +167,19 @@ export function ExportDialog({ ids, onClose }: { ids: number[]; onClose: () => v
           ))}
           <span className="ex-preview">→ {preview}{n > 1 ? ` (+${n - 1} more)` : ""}</span>
         </div>
-        <label>Metadata</label>
-        <select value={f.metadata} onChange={(e) => set({ metadata: e.currentTarget.value as Prefs["metadata"] })}>
-          <option value="all">All (camera, date, location)</option>
-          <option value="copyright">Copyright only</option>
-          <option value="none">None</option>
-        </select>
+        {!original && <label>Metadata</label>}
+        {!original && (
+          <select value={f.metadata} onChange={(e) => set({ metadata: e.currentTarget.value as Prefs["metadata"] })}>
+            <option value="all">All (camera, date, location)</option>
+            <option value="copyright">Copyright only</option>
+            <option value="none">None</option>
+          </select>
+        )}
       </div>
-      <div className="ex-preview">Never overwrites: a taken name gets -2, -3… Colour: sRGB with an embedded profile.</div>
+      <div className="ex-preview">
+        Never overwrites: a taken name gets -2, -3…{" "}
+        {original ? "Copies each file as it is, edits not applied, with its .xmp sidecar (ratings, keywords)." : "Colour: sRGB with an embedded profile."}
+      </div>
       {error && <div className="ex-error">{error}</div>}
       <div className="modal-actions">
         <button onClick={onClose}>Cancel</button>

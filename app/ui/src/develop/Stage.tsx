@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Loading } from "../loupe/common";
 import { fitRect } from "../loupe/geometry";
 import { dragHandle, quad, type Handle } from "./crop";
 import type { Crop } from "./doc";
@@ -55,6 +56,7 @@ export function Stage({ id, aspect, target, placeholder, image, onEdge, crop, ch
           {crop && <CropOverlay w={fit.w} h={fit.h} aspect={aspect} {...crop} />}
         </div>
       )}
+      {size.w > 0 && !mine && <Loading text="Loading photo…" />}
       {children}
     </div>
   );

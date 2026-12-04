@@ -16,6 +16,8 @@ interface Props {
   onSaveSmart?: () => void;
   /** Name for the "Person" chip while `filter.person` is set. */
   personName?: string;
+  /** The module buttons, shown first. */
+  modes?: React.ReactNode;
 }
 
 /** Search box feeding `Filter.text` 250 ms after the last keystroke; Escape clears it. */
@@ -53,13 +55,14 @@ const toggle = <T,>(list: T[] | undefined, v: T): T[] | undefined => {
   return next.length ? next : undefined;
 };
 
-export function FilterBar({ spec, onSpec, onText, cellSize, onCellSize, kind, onKind, albumOrder, onSaveSmart, personName }: Props) {
+export function FilterBar({ spec, onSpec, onText, cellSize, onCellSize, kind, onKind, albumOrder, onSaveSmart, personName, modes }: Props) {
   const f = spec.filter;
   const set = (patch: Partial<ViewSpec["filter"]>) => onSpec({ ...spec, filter: { ...f, ...patch } });
   const min = f.rating_min ?? 0;
 
   return (
     <div className="filterbar">
+      {modes}
       <SearchBox onText={onText} />
       <div className="fgroup" title="Minimum rating">
         {[1, 2, 3, 4, 5].map((n) => (

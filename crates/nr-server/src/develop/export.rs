@@ -1,5 +1,5 @@
-//! `POST /api/export`: renders photos at full quality into one chosen folder, never
-//! overwriting, with `export` progress events.
+//! `POST /api/export`: renders photos at full quality (or copies the originals) into one
+//! chosen folder, never overwriting, with `export` progress events.
 
 use super::{Develop, Reply};
 use crate::AppState;
@@ -12,6 +12,7 @@ use nr_image::render::Params;
 use nr_image::{EditDoc, tone::Base};
 use serde::Deserialize;
 use serde_json::json;
+use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -19,7 +20,7 @@ use std::sync::Arc;
 #[derive(Deserialize, Clone)]
 pub struct ExportIn {
     pub ids: Vec<u32>,
-    pub format: OutFormat,
+    pub format: ExportFormat,
     #[serde(default = "quality")]
     pub quality: u8,
     #[serde(default)]
@@ -29,6 +30,27 @@ pub struct ExportIn {
     pub name: String,
     #[serde(default = "metadata")]
     pub metadata: Metadata,
+}
+
+/// A rendered format, or the original file as it is.
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ExportFormat {
+    Jpeg,
+    Tiff,
+    Png,
+    Original,
+}
+
+impl ExportFormat {
+    fn rendered(self) -> Option<OutFormat> {
+        match self {
+            ExportFormat::Jpeg => Some(OutFormat::Jpeg),
+            ExportFormat::Tiff => Some(OutFormat::Tiff),
+            ExportFormat::Png => Some(OutFormat::Png),
+            ExportFormat::Original => None,
+        }
+    }
 }
 
 fn quality() -> u8 {
@@ -72,8 +94,13 @@ fn run(dev: &Develop, job: u32, folder: &Path, req: &ExportIn) {
         emit(total, total);
         return;
     }
+    let mut copied = HashSet::new();
     for (i, &id) in req.ids.iter().enumerate() {
-        if let Err(e) = one(dev, id, i + 1, folder, req) {
+        let done = match req.format.rendered() {
+            Some(format) => one(dev, id, i + 1, folder, req, format).map(drop),
+            None => super::original::copy(dev, id, i + 1, folder, req, &mut copied),
+        };
+        if let Err(e) = done {
             tracing::warn!("export of photo {id} failed: {e:#}");
             failed += 1;
         }
@@ -88,6 +115,7 @@ fn one(
     seq: usize,
     folder: &Path,
     req: &ExportIn,
+    format_out: OutFormat,
 ) -> anyhow::Result<PathBuf> {
     let src = dev.images.source(id)?.context("no such photo")?;
     anyhow::ensure!(!src.synthetic, "synthetic photos have no file");
@@ -116,7 +144,7 @@ fn one(
     let out = nr_image::render(&lin.img, lin.full, &p);
     drop(lin);
     let exif = exif_block(&src.path, req.metadata);
-    let bytes = encode(&out, req.format, req.quality, exif)?;
+    let bytes = encode(&out, format_out, req.quality, exif)?;
     let stem_name = src
         .path
         .file_stem()
@@ -124,7 +152,7 @@ fn one(
         .unwrap_or_default();
     let when = info.capture_time.unwrap_or_else(nr_catalog::now);
     let stem = file_stem(&req.name, &stem_name, seq, req.ids.len(), &date(when));
-    let (path, mut file) = create_new(folder, &stem, req.format.ext())?;
+    let (path, mut file) = create_new(folder, &stem, format_out.ext())?;
     let written = file.write_all(&bytes).and_then(|_| file.sync_all());
     if let Err(e) = written {
         drop(file);

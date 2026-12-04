@@ -4,9 +4,10 @@ import { createKeyword } from "./api/org";
 import { LeftPanel } from "./LeftPanel";
 import { Compare, Cull, Loupe, Survey } from "./loupe";
 import { Develop } from "./develop";
-import { ExportDialog } from "./develop/ExportDialog";
+import { ExportDialog, type ExportKind } from "./develop/ExportDialog";
 import { LightroomDialog } from "./import";
 import { MapView } from "./map";
+import { ModeSwitch } from "./library/ModeSwitch";
 import { FilterBar } from "./library/FilterBar";
 import type { AnyLayout, LayoutKind } from "./library/geometry";
 import { Grid } from "./library/Grid";
@@ -29,7 +30,7 @@ import { useLibrary } from "./useLibrary";
 
 export type Mode = "grid" | "loupe" | "compare" | "survey" | "cull" | "develop" | "map" | "people";
 const VIEWERS = { loupe: Loupe, compare: Compare, survey: Survey, cull: Cull, develop: Develop, map: MapView };
-type Dialog = { exportIds: number[] } | { importLr: true } | { confirm: ConfirmSpec } | { path: PathSpec } | { smart: SmartSpec } | { settings: true } | { palette: true } | null;
+type Dialog = { exportIds: number[]; format?: ExportKind } | { importLr: true } | { confirm: ConfirmSpec } | { path: PathSpec } | { smart: SmartSpec } | { settings: true } | { palette: true } | null;
 
 let dragIds: number[] = [];
 
@@ -207,6 +208,7 @@ export function App() {
       locate: () => fetchPhoto(id).then((p) => act.locate(id, p), onError),
       forget: () => act.forget(ids(idx).filter((x) => org.missing.has(x)), () => setSelection(new Set())),
       reveal: () => fetchPhoto(id).then((p) => window.nr?.reveal(p.path), onError),
+      exportAs: (format) => setDialog({ exportIds: ids(idx), format }),
     });
     setMenu({ x: e.clientX, y: e.clientY, items });
   };
@@ -248,6 +250,7 @@ export function App() {
           albumOrder={curAlbum?.kind === "manual"}
           onSaveSmart={() => setDialog({ smart: { parent: null, initial: filter } })}
           personName={people.chip}
+          modes={<ModeSwitch mode={mode} onMode={setMode} empty={!view?.count} />}
         />
         {mode === "people" ? <PeopleView jobs={jobs} notice={setNotice} onError={onError} onShow={people.show} onOpenPhoto={people.openPhoto} onExit={() => setMode("grid")} /> : !view ? (
           <div className="empty">{error || "Loading library…"}</div>
@@ -327,7 +330,7 @@ export function App() {
         </aside>
       )}
       {menu && <Menu {...menu} onClose={() => setMenu(null)} />}
-      {dialog && "exportIds" in dialog && <ExportDialog ids={dialog.exportIds} onClose={close} />}
+      {dialog && "exportIds" in dialog && <ExportDialog ids={dialog.exportIds} format={dialog.format} onClose={close} />}
       {dialog && "importLr" in dialog && <LightroomDialog onClose={close} />}
       {dialog && "confirm" in dialog && <Confirm spec={dialog.confirm} onClose={close} />}
       {dialog && "path" in dialog && <PathPrompt spec={dialog.path} onClose={close} />}
